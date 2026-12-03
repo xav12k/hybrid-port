@@ -1,0 +1,52 @@
+# WWE 2K19 Android (hybrid port)
+
+Made by Shadow Xavier. Work in progress, nothing runs yet.
+
+This project is trying to run the real PC version of WWE 2K19 on an Android phone.
+No game files are changed and none are included in the app. You must copy your own,
+legally bought, clean copy of the game folder (from a Steam install) to your phone.
+Steam itself cannot run on Android.
+
+## How it works
+
+There are four main parts:
+
+1. **CPU translation (FEX):** the game is written for Intel/AMD (x86-64) PCs, and phones use ARM chips. FEX translates the game's code to ARM while it runs.
+2. **Our own Windows layer:** the game expects Windows functions for files, threads, memory, sound and network. We write these from scratch on top of Android. No Windows code is copied. A fake Steam library answers the game's Steam calls.
+3. **Graphics (DXVK):** the game draws with DirectX 11. DXVK, an open-source project, converts that to Vulkan, which the phone's GPU understands.
+4. **Android app:** a launcher where you pick the game folder and export logs. The game runs in landscape through SDL.
+
+## How we develop it
+
+Every fix is a "stage" script in `stages/`. It builds and tests the code in a GitHub Codespace.
+Builds of the APK only start when you press the button in the **Actions** tab.
+We test on the phone, export the logs, and find the next problem in them, such as a missing
+Windows function or a crash. Then we fix that.
+
+## Progress
+
+- [x] Windows layer starts (time functions) and passes its test
+- [x] Launcher skeleton (folder picker, log export)
+- [x] Stage script to fetch FEX and DXVK (not tested yet)
+- [ ] Read the game's imports and connect them to the layer
+- [ ] Run FEX on the phone
+- [ ] Get the game to start
+- [ ] Menu, touch controls, custom GPU drivers, speed
+
+## Stages
+
+| Stage | What it does |
+|-------|--------------|
+| 1 | Build the Windows layer and run its test (`stages/stage01_winlayer.sh`) |
+| 2 | Download FEX and DXVK sources (`stages/stage02_fetch_deps.sh`) |
+| 3+ | Loader, FEX, DXVK, SDL window, Start button |
+
+## Tools
+
+`tools/dump_imports.py game.exe` lists every Windows function a program needs.
+
+## Important
+
+- You need your own legally bought copy of WWE 2K19. Files from cracked or modified copies are not supported.
+- WWE 2K19 and all related names belong to their owners. This project is not affiliated with them.
+- DXVK and FEX are open-source projects with their own licenses.

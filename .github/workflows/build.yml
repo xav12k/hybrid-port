@@ -1,0 +1,30 @@
+name: build
+# Runs ONLY when you press the button. Nothing builds by itself.
+on:
+  workflow_dispatch:
+    inputs:
+      build_apk:
+        description: "Build the APK? (leave off to only run the stage scripts)"
+        type: boolean
+        default: false
+
+jobs:
+  stages:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage 1 - Windows layer
+        run: ./stages/stage01_winlayer.sh
+      - name: Stage 2 - fetch FEX and DXVK
+        run: ./stages/stage02_fetch_deps.sh
+
+  apk:
+    if: ${{ inputs.build_apk }}
+    needs: stages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: APK build (not written yet)
+        run: |
+          echo "The Gradle project and NDK build come in stage 4."
+          exit 1
