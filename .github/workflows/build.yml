@@ -21,6 +21,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y clang lld
       - name: Stage 3 - loader and test program
         run: ./stages/stage03_loader.sh
+      - name: Stage 4a - launcher settings logic
+        run: ./stages/stage04_launcher_logic.sh
 
   apk:
     if: ${{ inputs.build_apk }}

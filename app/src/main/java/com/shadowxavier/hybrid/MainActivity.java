@@ -3,13 +3,17 @@ package com.shadowxavier.hybrid;
 import android.app.Activity;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.DocumentsContract;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.io.File;
+import java.util.HashSet;
+import java.util.Set;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 
@@ -29,7 +33,9 @@ public class MainActivity extends Activity {
         Button pick = new Button(this); pick.setText("Pick game folder");
         Button start = new Button(this); start.setText("Start");
         Button logs = new Button(this); logs.setText("Export logs");
-        root.addView(status); root.addView(pick); root.addView(start); root.addView(logs);
+        Button settings = new Button(this); settings.setText("Settings");
+        root.addView(status); root.addView(pick); root.addView(start); root.addView(settings); root.addView(logs);
+        settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         setContentView(root);
         pick.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
         start.setOnClickListener(v -> startGame());
@@ -43,12 +49,35 @@ public class MainActivity extends Activity {
 
     private void refresh() {
         String f = prefs.getString("folder", null);
-        status.setText(f == null ? "No game folder picked yet." : "Game folder: " + f);
+        if (f == null) { status.setText("No game folder picked yet."); return; }
+        FolderCheck fc = checkFolder(Uri.parse(f));
+        status.setText("Game folder picked.\n" + (fc == null ? "Could not read the folder." : fc.summary()));
     }
 
     private void startGame() {
-        // Next stage: check the folder, then launch the SDL native activity (FEX + DXVK).
-        status.setText("Start is not wired yet (stage 4).");
+        String f = prefs.getString("folder", null);
+        FolderCheck fc = f == null ? null : checkFolder(Uri.parse(f));
+        if (fc == null || !fc.ok()) { status.setText(fc == null ? "Pick the game folder first." : fc.summary()); return; }
+        try {
+            HybridConfig cfg = new ConfigStore(this).load();
+            new ConfigStore(this).writeJson(cfg);
+            // Next stage: launch the SDL native activity (FEX + DXVK) and read hybrid_config.json.
+            status.setText("Settings saved. Starting the game is not wired yet (stage 4).");
+        } catch (Exception e) { status.setText("Could not save settings: " + e.getMessage()); }
+    }
+
+    /** Lists the file names in the picked folder (top level only) and checks them. */
+    private FolderCheck checkFolder(Uri tree) {
+        try {
+            Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
+            Set<String> names = new HashSet<>();
+            try (Cursor c = getContentResolver().query(children,
+                    new String[]{DocumentsContract.Document.COLUMN_DISPLAY_NAME}, null, null, null)) {
+                if (c == null) return null;
+                while (c.moveToNext()) names.add(c.getString(0));
+            }
+            return new FolderCheck(names);
+        } catch (Exception e) { return null; }
     }
 
     @Override protected void onActivityResult(int req, int res, Intent data) {

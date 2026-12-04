@@ -29,6 +29,7 @@ Windows function or a crash. Then we fix that.
 - [x] Launcher skeleton (folder picker, log export)
 - [x] Stage script to fetch FEX and DXVK (not tested yet)
 - [x] Loader maps a Windows program, connects its imports to the layer and runs it (tested on a tiny test program)
+- [x] Launcher settings page (presets, render scale, FPS cap, frames queued, shader cache, CPU backend, driver) and game folder check (logic tested; Android screens not built yet)
 - [ ] Run FEX on the phone
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
@@ -40,7 +41,8 @@ Windows function or a crash. Then we fix that.
 | 1 | Build the Windows layer and run its test (`stages/stage01_winlayer.sh`) |
 | 2 | Download FEX and DXVK sources (`stages/stage02_fetch_deps.sh`) |
 | 3 | Build the loader and run a tiny test program through it (`stages/stage03_loader.sh`) |
-| 4+ | FEX, DXVK, SDL window, Start button |
+| 4a | Test the settings and folder-check logic (`stages/stage04_launcher_logic.sh`) |
+| 4b+ | FEX on Android, DXVK, SDL window, Start button |
 
 ## Tools
 
