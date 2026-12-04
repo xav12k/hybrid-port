@@ -7,6 +7,7 @@
 #include "LinuxSyscalls/x64/Syscalls.h"
 #include "LinuxSyscalls/SignalDelegator.h"
 
+#include "Common/Config.h"
 #include "Common/HostFeatures.h"
 #include "Common/Linux/SBRKAllocations.h"
 
