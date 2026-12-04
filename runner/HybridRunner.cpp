@@ -195,7 +195,7 @@ int main(int argc, char** argv, char** const envp) {
   if (!g_stubs || !g_peb) { fprintf(stderr, "cannot map stubs/peb\n"); return 100; }
   memset(g_peb, 0, 0x1000);
   g_stubs[0] = 0xF4;  // hlt: where guest threads return to
-  g_avx = HostFeatures.SupportsAVX();
+  g_avx = HostFeatures.SupportsSVE256();   // the wide (avx) register layout is only used when SVE256 emulates AVX
   g_calls.reserve(4000); g_kinds.reserve(4000);   // never reallocate while other guest threads read it
   wl_set_stub_maker(MakeStub);
   wl_set_thread_spawner(SpawnThread);
