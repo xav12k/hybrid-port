@@ -22,6 +22,10 @@ typedef void (*wl_thread_spawner_t)(uint64_t entry, uint64_t param, void* token)
 void wl_set_stub_maker(wl_stub_maker_t f);
 void wl_set_thread_spawner(wl_thread_spawner_t f);
 void wl_thread_done(void* token, uint32_t exit_code);
+// Game dlls (from the game folder): the loader gives the layer a way to load them and look up their functions.
+typedef uint64_t (*wl_dll_load_t)(const char* name);               // returns a module handle, 0 on failure
+typedef void* (*wl_dll_getproc_t)(uint64_t module, const char* name);
+void wl_set_dll_hooks(wl_dll_load_t load, wl_dll_getproc_t getproc);
 size_t wl_missing_count(void);
 const char* wl_missing_at(size_t i);
 

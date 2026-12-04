@@ -144,7 +144,12 @@ WL_API void wl_LeaveCriticalSection(CS* c) { if (c->m) c->m->unlock(); }
 WL_API void wl_DeleteCriticalSection(CS* c) { delete c->m; c->m = nullptr; }
 
 // Process / system info.
-WL_API uint64_t wl_GetModuleHandleA(const char* name) { return name ? 0 : g_image_base; }
+bool known_dll(const char* n);
+WL_API uint64_t wl_GetModuleHandleA(const char* name) {
+    if (!name) return g_image_base;
+    if (known_dll(name)) return 0x7000;
+    t_lasterr = 126; return 0;
+}
 WL_API const char* wl_GetCommandLineA() { return "game.exe"; }
 WL_API uint32_t wl_GetCurrentThreadId() { return (uint32_t)syscall(SYS_gettid); }
 WL_API uint32_t wl_GetCurrentProcessId() { return (uint32_t)getpid(); }
@@ -266,10 +271,16 @@ bool known_dll(const char* n) {
     for (auto* k : ok) if (s == k) return true;
     return false;
 }
-WL_API uint64_t wl_LoadLibraryA(const char* n) { if (known_dll(n)) return 0x7000; t_lasterr = 126; return 0; }
+wl_dll_load_t g_dll_load = nullptr; wl_dll_getproc_t g_dll_getproc = nullptr;
+WL_API uint64_t wl_LoadLibraryA(const char* n) {
+    if (known_dll(n)) return 0x7000;
+    if (g_dll_load) { uint64_t h = g_dll_load(n); if (h) return h; }
+    t_lasterr = 126; return 0;
+}
 void* wl_resolve_any(const char* name);   // defined below, after the table
-WL_API void* wl_GetProcAddress(uint64_t, const char* name) {
+WL_API void* wl_GetProcAddress(uint64_t h, const char* name) {
     if ((uint64_t)name < 0x10000) { t_lasterr = 127; return nullptr; }
+    if (h != 0x7000 && g_dll_getproc) { void* p = g_dll_getproc(h, name); if (!p) t_lasterr = 127; return p; }
     void* fn = wl_resolve_any(name);
     if (!fn) { t_lasterr = 127; return nullptr; }
     return g_stub_maker ? g_stub_maker(fn) : fn;
@@ -347,6 +358,8 @@ extern "C" void* wl_resolve(const char* dll, const char* name) {
     std::string k = key(dll, name);
     auto it = table().find(k);
     if (it != table().end()) return it->second;
+    // Many system dlls (api-ms-win-*, kernelbase, ...) re-export kernel32 functions: look by function name only.
+    if (void* fn = wl_resolve_any(name)) return fn;
     std::lock_guard<std::mutex> lk(g_mu);
     g_missing.push_back(std::string(dll) + "!" + name);
     return nullptr;
@@ -363,3 +376,4 @@ extern "C" void wl_thread_done(void* token, uint32_t code) {
     (*sp)->cv.notify_all();
     delete sp;
 }
+extern "C" void wl_set_dll_hooks(wl_dll_load_t l, wl_dll_getproc_t g) { g_dll_load = l; g_dll_getproc = g; }
