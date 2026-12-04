@@ -38,6 +38,9 @@ struct PeHost {
     // Put a few bytes of program code in executable memory; returns its address.
     uint64_t (*make_code)(const uint8_t* code, size_t len);
     std::string dll_dir;   // where game dlls are looked for
+    // Built-in modules the host program provides itself (for example the Vulkan bridge). May be null.
+    uint64_t (*builtin_load)(const char* name) = nullptr;
+    void* (*builtin_getproc)(uint64_t module, const char* name) = nullptr;
 };
 
 struct PeImage {
@@ -57,7 +60,7 @@ inline std::unordered_map<std::string, std::shared_ptr<PeImage>>& pe_loaded() {
 inline PeHost*& pe_host() { static PeHost* h = nullptr; return h; }
 
 inline bool pe_is_system_dll(const std::string& n) {
-    static const char* sys[] = {"kernel32.dll", "kernelbase.dll", "user32.dll", "ntdll.dll", "advapi32.dll", "gdi32.dll", "shell32.dll", "ole32.dll", "ucrtbase.dll", "msvcrt.dll", "vcruntime140.dll"};
+    static const char* sys[] = {"kernel32.dll", "kernelbase.dll", "user32.dll", "ntdll.dll", "advapi32.dll", "gdi32.dll", "shell32.dll", "ole32.dll", "ucrtbase.dll", "msvcrt.dll", "vcruntime140.dll", "setupapi.dll", "winmm.dll", "imm32.dll", "version.dll", "shlwapi.dll", "ws2_32.dll", "dwmapi.dll"};
     if (n.rfind("api-ms-win-", 0) == 0) return true;
     for (auto* s : sys) if (n == s) return true;
     return false;
@@ -172,11 +175,13 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
 
 // Hooks that let the program (LoadLibraryA / GetProcAddress / GetModuleHandle) reach game dlls.
 inline uint64_t pe_layer_load(const char* name) {
+    if (pe_host()->builtin_load) { uint64_t h = pe_host()->builtin_load(name); if (h) return h; }
     std::string e; auto img = pe_get_dll(name, e);
     if (!img) { fprintf(stderr, "LoadLibrary(%s) failed: %s\n", name, e.c_str()); return 0; }
     return (uint64_t)(uintptr_t)img->base;
 }
 inline void* pe_layer_getproc(uint64_t handle, const char* name) {
+    if (pe_host()->builtin_getproc) { if (void* p = pe_host()->builtin_getproc(handle, name)) return p; }
     for (auto& kv : pe_loaded()) if ((uint64_t)(uintptr_t)kv.second->base == handle) return (void*)(uintptr_t)pe_find_export(*kv.second, name);
     return nullptr;
 }

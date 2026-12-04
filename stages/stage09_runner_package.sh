@@ -8,7 +8,11 @@ NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
 # Put our runner into the FEX source tree and register it.
 T=third_party/FEX/Source/Tools
 rm -rf $T/HybridRunner && mkdir -p $T/HybridRunner
-cp runner/CMakeLists.txt runner/HybridRunner.cpp loader/pe.h winlayer/src/winlayer.h winlayer/src/winlayer.cpp winlayer/src/wl_crt.cpp $T/HybridRunner/
+cp runner/CMakeLists.txt runner/HybridRunner.cpp runner/VkBridge.cpp loader/pe.h winlayer/src/winlayer.h winlayer/src/winlayer.cpp winlayer/src/wl_crt.cpp $T/HybridRunner/
+# Vulkan function signatures, made from the NDK's own Vulkan header
+VKH=$(find "$NDK" -name vulkan_core.h | head -1)
+[ -n "$VKH" ] || { echo "vulkan_core.h not found in the NDK"; exit 1; }
+python3 -I tools/gen_vk_sigs.py "$VKH" > $T/HybridRunner/vk_sigs.inc
 grep -q "HybridRunner" $T/CMakeLists.txt || sed -i 's#^  add_subdirectory(LinuxEmulation/)#  add_subdirectory(LinuxEmulation/)\n  add_subdirectory(HybridRunner/)#' $T/CMakeLists.txt
 grep -q "HybridRunner" $T/CMakeLists.txt || { echo "could not register HybridRunner"; exit 1; }
 cmake -S third_party/FEX -B build/fex-android > build/probe/reconfigure.log 2>&1 || { tail -30 build/probe/reconfigure.log; exit 1; }
