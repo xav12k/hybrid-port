@@ -19,7 +19,10 @@ done
 # Which of these functions does our layer already have? Ask it.
 python3 -I - <<'PY'
 import re,collections
-have=set(re.findall(r'\{"kernel32\.dll!([a-z0-9_@#?]+)"', open('winlayer/src/winlayer.cpp').read()))
+src=open('winlayer/src/winlayer.cpp').read()+open('winlayer/src/wl_crt.cpp').read()
+have=set(x.lower() for x in re.findall(r'\{"kernel32\.dll!([A-Za-z0-9_@#?]+)"', src))
+have|=set(x.split(':')[0].lower() for x in re.findall(r'R\("([A-Za-z0-9_:]+)"', src))
+have|={"_initterm","_endthreadex"}
 need=collections.defaultdict(set); total=0
 for line in open('build/dxvk/all_imports.txt'):
     user,imp=line.strip().split(' <- ')

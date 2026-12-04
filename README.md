@@ -35,6 +35,7 @@ Windows function or a crash. Then we fix that.
 - [x] Windows layer basics on the phone: files, memory, heap, TLS, locks, console (tested)
 - [x] Threads, events, waits, text conversion, GetProcAddress on the phone (tested)
 - [x] Game dlls load from the game folder, Windows thread info block (TEB/PEB) on the phone (tested)
+- [x] C runtime, locks, floating-point calls on the phone (6 tests pass)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 
