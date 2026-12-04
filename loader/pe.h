@@ -35,6 +35,8 @@ struct PeHost {
     void* (*make_stub)(void* fn);
     // Run program code and wait for the result (used for DllMain).
     uint64_t (*call)(uint64_t fn, uint64_t a, uint64_t b, uint64_t c);
+    // Put a few bytes of program code in executable memory; returns its address.
+    uint64_t (*make_code)(const uint8_t* code, size_t len);
     std::string dll_dir;   // where game dlls are looked for
 };
 
@@ -147,7 +149,11 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
                 else name = (const char*)(base + (*look & 0x7fffffff) + 2);
                 uint64_t addr = 0;
                 if (other) addr = pe_find_export(*other, name);
-                else if (void* fn = wl_resolve(dll, name)) addr = (uint64_t)(uintptr_t)H.make_stub(fn);
+                else {
+                    size_t blen = 0;
+                    if (const uint8_t* code = wl_resolve_code(dll, name, &blen)) addr = H.make_code(code, blen);
+                    else if (void* fn = wl_resolve(dll, name)) addr = (uint64_t)(uintptr_t)H.make_stub(fn);
+                }
                 if (!addr) { missing++; if (other) fprintf(stderr, "pe: %s: %s does not export %s\n", low.c_str(), dll, name); }
                 *thunk = addr;
             }

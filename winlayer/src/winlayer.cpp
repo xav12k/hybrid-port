@@ -24,6 +24,7 @@
 #define WL_API
 #endif
 
+extern "C" void wl_crt_register(void (*reg)(const char*, void*));
 namespace {
 
 // ---- Stage 1 functions: time and simple info (easy, no Android calls) ----
@@ -297,6 +298,48 @@ WL_API void wl_OutputDebugStringA(const char* s) { if (s) fprintf(stderr, "[game
 WL_API void* wl_SetUnhandledExceptionFilter(void*) { return nullptr; }
 WL_API uint32_t wl_GetCurrentProcessorNumber() { return 0; }
 
+// Semaphores, waits with Ex, _beginthreadex.
+struct Sem { std::mutex m; std::condition_variable cv; long count = 0, max = 0x7FFFFFFF; };
+std::mutex g_sem_mu; std::unordered_map<uint64_t, std::shared_ptr<Sem>> g_sems;
+WL_API uint64_t wl_CreateSemaphoreA(void*, int32_t initial, int32_t maxc, const char*) {
+    auto sm = std::make_shared<Sem>(); sm->count = initial; sm->max = maxc;
+    std::lock_guard<std::mutex> lk(g_sem_mu); static uint64_t n = 0x300000; uint64_t h = n; n += 4; g_sems[h] = sm; return h;
+}
+WL_API int wl_ReleaseSemaphore(uint64_t h, int32_t n, int32_t* prev) {
+    std::shared_ptr<Sem> sm; { std::lock_guard<std::mutex> lk(g_sem_mu); auto it = g_sems.find(h); if (it == g_sems.end()) { t_lasterr = ERR_INVALID_HANDLE; return 0; } sm = it->second; }
+    { std::lock_guard<std::mutex> lk(sm->m); if (prev) *prev = (int32_t)sm->count; if (sm->count + n > sm->max) { t_lasterr = 298; return 0; } sm->count += n; }
+    sm->cv.notify_all(); return 1;
+}
+WL_API uint32_t wl_WaitForSingleObjectEx(uint64_t h, uint32_t ms, int) {
+    if (h >= 0x300000 && h < 0x400000) {
+        std::shared_ptr<Sem> sm; { std::lock_guard<std::mutex> lk(g_sem_mu); auto it = g_sems.find(h); if (it == g_sems.end()) return 0xFFFFFFFFu; sm = it->second; }
+        std::unique_lock<std::mutex> lk(sm->m); auto ready = [&] { return sm->count > 0; };
+        if (ms == 0xFFFFFFFFu) sm->cv.wait(lk, ready); else if (!sm->cv.wait_for(lk, std::chrono::milliseconds(ms), ready)) return 0x102;
+        sm->count--; return 0;
+    }
+    return wl_WaitForSingleObject(h, ms);
+}
+WL_API uint64_t wl_beginthreadex(void* sec, uint32_t stack, uint64_t entry, uint64_t arg, uint32_t flags, uint32_t* tid) { return wl_CreateThread(sec, stack, entry, arg, flags, tid); }
+
+// Machine code that must run inside the program.
+std::unordered_map<std::string, std::vector<uint8_t>>& blobs() {
+    static std::unordered_map<std::string, std::vector<uint8_t>> b = {
+        // _initterm(begin, end): call every non-null function pointer in [begin, end)
+        {"_initterm", {0x53, 0x56, 0x48, 0x83, 0xEC, 0x28, 0x48, 0x89, 0xCB, 0x48, 0x89, 0xD6,
+                       0x48, 0x39, 0xF3, 0x73, 0x10, 0x48, 0x8B, 0x03, 0x48, 0x85, 0xC0, 0x74, 0x02, 0xFF, 0xD0, 0x48, 0x83, 0xC3, 0x08, 0xEB, 0xEB,
+                       0x31, 0xC0, 0x48, 0x83, 0xC4, 0x28, 0x5E, 0x5B, 0xC3}},
+        // _endthreadex(code): mov eax,ecx ; hlt   (the runner treats hlt as "this thread is finished")
+        {"_endthreadex", {0x89, 0xC8, 0xF4}},
+    };
+    return b;
+}
+
+std::unordered_map<std::string, void*>* g_table = nullptr;
+void reg_fn(const char* name, void* fn) {
+    std::string k = std::string("kernel32.dll!") + name;
+    for (auto& c : k) c = (char)tolower((unsigned char)c);
+    (*g_table)[k] = fn;
+}
 std::unordered_map<std::string, void*>& table() {
     static std::unordered_map<std::string, void*> t = {
         {"kernel32.dll!gettickcount64",           (void*)&wl_GetTickCount64},
@@ -336,7 +379,11 @@ std::unordered_map<std::string, void*>& table() {
         {"kernel32.dll!getsystemtimeasfiletime",(void*)&wl_GetSystemTimeAsFileTime},{"kernel32.dll!isdebuggerpresent",(void*)&wl_IsDebuggerPresent},
         {"kernel32.dll!outputdebugstringa",(void*)&wl_OutputDebugStringA},{"kernel32.dll!setunhandledexceptionfilter",(void*)&wl_SetUnhandledExceptionFilter},
         {"kernel32.dll!getcurrentprocessornumber",(void*)&wl_GetCurrentProcessorNumber},
+        {"kernel32.dll!createsemaphorea",(void*)&wl_CreateSemaphoreA},{"kernel32.dll!releasesemaphore",(void*)&wl_ReleaseSemaphore},
+        {"kernel32.dll!waitforsingleobjectex",(void*)&wl_WaitForSingleObjectEx},{"kernel32.dll!_beginthreadex",(void*)&wl_beginthreadex},
     };
+    static bool once = false;
+    if (!once) { once = true; g_table = &t; wl_crt_register(&reg_fn); }
     return t;
 }
 
@@ -377,3 +424,14 @@ extern "C" void wl_thread_done(void* token, uint32_t code) {
     delete sp;
 }
 extern "C" void wl_set_dll_hooks(wl_dll_load_t l, wl_dll_getproc_t g) { g_dll_load = l; g_dll_getproc = g; }
+extern "C" const uint8_t* wl_resolve_code(const char*, const char* name, size_t* len) {
+    std::string k = name; for (auto& c : k) c = (char)tolower((unsigned char)c);
+    auto it = blobs().find(k); if (it == blobs().end()) return nullptr;
+    *len = it->second.size(); return it->second.data();
+}
+extern "C" uint64_t wl_resolve_module_handle(const char* name) {
+    if (!name) return g_image_base;
+    if (known_dll(name)) return 0x7000;
+    return 0;
+}
+extern "C" void wl_set_last_error(uint32_t e) { t_lasterr = e; }

@@ -93,6 +93,15 @@ static void* MakeStub(void* fn) {
   return s;
 }
 
+static uint64_t MakeCode(const uint8_t* code, size_t len) {
+  std::lock_guard<std::mutex> lk(g_stub_mu);
+  size_t need = (len + 15) & ~15ull;
+  if (g_used + need > 0x10000) return 0;
+  uint8_t* s = g_stubs + g_used; g_used += need;
+  memcpy(s, code, len);
+  return (uint64_t)(uintptr_t)s;
+}
+
 // ---------- running guest code on its own FEX thread ----------
 // Runs entry(a,b,c) on a fresh FEX thread (with its own Windows thread info block) and returns RAX.
 static uint64_t RunGuestBody(uint64_t entry, uint64_t a, uint64_t b, uint64_t c) {
@@ -171,7 +180,7 @@ int main(int argc, char** argv, char** const envp) {
   wl_set_thread_spawner(SpawnThread);
 
   // Load the program (and, through its imports, any game dlls next to it).
-  static PeHost host{PeMap, MakeStub, RunGuestSync, ""};
+  static PeHost host{PeMap, MakeStub, RunGuestSync, MakeCode, ""};
   std::string exe = argv[1];
   size_t slash = exe.find_last_of('/');
   host.dll_dir = slash == std::string::npos ? "." : exe.substr(0, slash);

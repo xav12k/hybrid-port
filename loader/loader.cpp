@@ -14,6 +14,10 @@ static uint8_t* host_map(uint64_t wanted, size_t size) {
     void* p = mmap((void*)wanted, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     return p == MAP_FAILED ? nullptr : (uint8_t*)p;
 }
+static uint64_t host_code(const uint8_t* code, size_t len) {
+    uint8_t* p = (uint8_t*)mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    memcpy(p, code, len); return (uint64_t)(uintptr_t)p;
+}
 static void* host_stub(void* fn) { return fn; }
 static uint64_t host_call(uint64_t fn, uint64_t a, uint64_t b, uint64_t c) { return ((WL_API uint64_t (*)(uint64_t, uint64_t, uint64_t))fn)(a, b, c); }
 static void native_spawn(uint64_t entry, uint64_t param, void* token) {
@@ -22,7 +26,7 @@ static void native_spawn(uint64_t entry, uint64_t param, void* token) {
 
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s program.exe\n", argv[0]); return 100; }
-    static PeHost host{host_map, host_stub, host_call, ""};
+    static PeHost host{host_map, host_stub, host_call, host_code, ""};
     std::string exe = argv[1];
     size_t slash = exe.find_last_of('/');
     host.dll_dir = slash == std::string::npos ? "." : exe.substr(0, slash);

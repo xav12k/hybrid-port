@@ -26,6 +26,10 @@ void wl_thread_done(void* token, uint32_t exit_code);
 typedef uint64_t (*wl_dll_load_t)(const char* name);               // returns a module handle, 0 on failure
 typedef void* (*wl_dll_getproc_t)(uint64_t module, const char* name);
 void wl_set_dll_hooks(wl_dll_load_t load, wl_dll_getproc_t getproc);
+// Small pieces of program-side machine code (for functions that must run inside the program, like _initterm).
+const uint8_t* wl_resolve_code(const char* dll, const char* name, size_t* len);
+uint64_t wl_resolve_module_handle(const char* name);   // 0x7000 for system dlls, image base for NULL, 0 if unknown
+void wl_set_last_error(uint32_t e);
 size_t wl_missing_count(void);
 const char* wl_missing_at(size_t i);
 
