@@ -54,6 +54,8 @@ jobs:
       - name: Stage 2 - fetch FEX and DXVK
         run: ./stages/stage02_fetch_deps.sh
       - name: Stage 5 - FEX for Android probe
+        env:
+          FEX_FULL: "1"
         run: ./stages/stage05_fex_android_probe.sh
 
   box64_probe:

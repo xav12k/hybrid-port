@@ -31,4 +31,14 @@ cmake --build build/fex-android --target FEXCore -j"$(nproc)" > build/probe/buil
 rc=$?
 echo "PROBE: build exit code $rc"
 if [ $rc -ne 0 ]; then echo "---- first errors ----"; grep -n -m 15 -E "error|Error" build/probe/build.log; echo "---- last 25 lines ----"; tail -25 build/probe/build.log; fi
+
+if [ "${FEX_FULL:-0}" = "1" ]; then
+  echo "PROBE: trying the whole FEX tree (keep going after errors)"
+  cmake --build build/fex-android -j"$(nproc)" -- -k 0 > build/probe/full_build.log 2>&1
+  echo "PROBE: full build exit code $?"
+  echo "---- failed files ----"
+  grep -E "^FAILED:" build/probe/full_build.log | sort | uniq | head -40
+  echo "---- first 12 error lines ----"
+  grep -m 12 -E "error:" build/probe/full_build.log
+fi
 exit 0
