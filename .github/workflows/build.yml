@@ -11,6 +11,10 @@ on:
         description: "Try to build FEX for Android with the NDK? (a test, may show errors)"
         type: boolean
         default: false
+      dxvk_imports:
+        description: "List what our Windows layer still lacks for DXVK (graphics)?"
+        type: boolean
+        default: false
       probe_box64:
         description: "Try to build Box64 for Android with the NDK?"
         type: boolean
@@ -72,6 +76,19 @@ jobs:
         with:
           name: fex-test
           path: build/pkg/fex-test/
+
+  dxvk_imports:
+    if: ${{ inputs.dxvk_imports }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage 10 - what DXVK needs from our layer
+        run: ./stages/stage10_dxvk_imports.sh
+      - name: Upload the list
+        uses: actions/upload-artifact@v4
+        with:
+          name: dxvk-needs
+          path: docs/dxvk_needs.txt
 
   box64_probe:
     if: ${{ inputs.probe_box64 }}
