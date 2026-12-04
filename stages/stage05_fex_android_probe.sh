@@ -8,6 +8,14 @@ NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
 [ -n "$NDK" ] && [ -f "$NDK/build/cmake/android.toolchain.cmake" ] || { echo "PROBE: NDK not found"; exit 0; }
 [ -d third_party/FEX ] || { echo "PROBE: run stage 2 first"; exit 0; }
 mkdir -p build/probe
+# Apply our Android patches to FEX (each one is a small file in patches/fex/).
+for pf in patches/fex/*.patch; do
+  if git -C third_party/FEX apply --check "../../$pf" 2>/dev/null; then
+    git -C third_party/FEX apply "../../$pf" && echo "PROBE: applied $pf"
+  else
+    echo "PROBE: skipped $pf (already applied or does not fit)"
+  fi
+done
 echo "PROBE: NDK = $NDK"
 cmake -S third_party/FEX -B build/fex-android -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
