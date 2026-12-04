@@ -19,7 +19,12 @@ RUN=$(find build/fex-android -name HybridRunner -type f | head -1)
 OUT=build/pkg/hybrid-test
 rm -rf "$OUT" && mkdir -p "$OUT"
 "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip -o "$OUT/HybridRunner" "$RUN"
-cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hybrid_test.dll "$OUT"/
+# DXVK (ready-made Windows dlls from the official release; zlib license)
+V="${DXVK_VERSION:-2.6.2}"
+mkdir -p build/dxvk && curl -fL -o build/dxvk/dxvk.tar.gz "https://github.com/doitsujin/dxvk/releases/download/v$V/dxvk-$V.tar.gz" && tar xzf build/dxvk/dxvk.tar.gz -C build/dxvk
+cp "build/dxvk/dxvk-$V/x64/d3d11.dll" "build/dxvk/dxvk-$V/x64/dxgi.dll" "$OUT"/ || true
+cp "build/dxvk/dxvk-$V/LICENSE" "$OUT/DXVK_LICENSE.txt" 2>/dev/null || true
+cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hybrid_test.dll "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'
 #!/data/data/com.termux/files/usr/bin/sh
 cd "$(dirname "$0")"
@@ -42,6 +47,9 @@ echo "--- test 5 exit code: $r5 (0 = good)"
 echo "== Test 6: C runtime (printf, strings, startup code) =="
 ./HybridRunner hello_crt.exe; r6=$?
 echo "--- test 6 exit code: $r6 (0 = good)"
+echo "== Test 7: DXVK dlls load (graphics layer, first contact) =="
+./HybridRunner hello_d3d.exe; r7=$?
+echo "--- test 7 exit code: $r7 (0 = DXVK created a DXGI factory)"
 rm -f hybrid_test.tmp
 EOS
 (cd build/pkg && rm -f hybrid-test.zip && python3 -c "import shutil;shutil.make_archive('hybrid-test','zip','hybrid-test')")

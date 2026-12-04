@@ -13,8 +13,8 @@ lld-link /dll /noentry /machine:x64 /out:KERNEL32.dll /implib:kernel32.lib $EXPO
 # a tiny game dll (imports the layer, exports functions)
 clang --target=$T -ffreestanding -fno-stack-protector -c ../../tests/test_dll.c -o test_dll.obj
 lld-link /dll /entry:DllMain /nodefaultlib /machine:x64 /out:hybrid_test.dll test_dll.obj kernel32.lib
-for p in hello_pe hello_win hello_thr hello_dll hello_teb hello_crt; do
+for p in hello_pe hello_win hello_thr hello_dll hello_teb hello_crt hello_d3d; do
   clang --target=$T -ffreestanding -fno-stack-protector -c ../../tests/$p.c -o $p.obj
   lld-link /subsystem:console /entry:start /nodefaultlib /machine:x64 /out:$p.exe $p.obj kernel32.lib
 done
-ls -la hello_pe.exe hello_win.exe hello_thr.exe hello_dll.exe hello_crt.exe hybrid_test.dll
+ls -la hello_pe.exe hello_win.exe hello_thr.exe hello_dll.exe hello_crt.exe hello_d3d.exe hybrid_test.dll
