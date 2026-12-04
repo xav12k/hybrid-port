@@ -7,6 +7,10 @@ on:
         description: "Build the APK? (leave off to only run the stage scripts)"
         type: boolean
         default: false
+      probe_fex:
+        description: "Try to build FEX for Android with the NDK? (a test, may show errors)"
+        type: boolean
+        default: false
 
 jobs:
   stages:
@@ -34,3 +38,16 @@ jobs:
         run: |
           echo "The Gradle project and NDK build come in stage 4."
           exit 1
+
+  fex_probe:
+    if: ${{ inputs.probe_fex }}
+    needs: stages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake clang lld
+      - name: Stage 2 - fetch FEX and DXVK
+        run: ./stages/stage02_fetch_deps.sh
+      - name: Stage 5 - FEX for Android probe
+        run: ./stages/stage05_fex_android_probe.sh
