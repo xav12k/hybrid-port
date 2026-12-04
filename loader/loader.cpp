@@ -76,6 +76,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    wl_set_image_base((uint64_t)(uintptr_t)base);
     // Imports: ask the Windows layer for every function.
     int missing = 0, total = 0;
     if (oh->ndirs > 1 && oh->dirs[1].size) {

@@ -13,6 +13,7 @@ void* wl_resolve(const char* dll, const char* name);
 
 // Logs every import the program asked for that we do not have yet.
 // The app exports this list, so the next stage knows what to write.
+void wl_set_image_base(uint64_t base);   // so GetModuleHandle(NULL) works
 size_t wl_missing_count(void);
 const char* wl_missing_at(size_t i);
 

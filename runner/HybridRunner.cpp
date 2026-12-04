@@ -66,7 +66,8 @@ static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
   uint64_t a = g[FEXCore::X86State::REG_R10], b = g[FEXCore::X86State::REG_RDX];
   uint64_t c = g[FEXCore::X86State::REG_R8], d = g[FEXCore::X86State::REG_R9];
   if (N >= g_calls.size() || !g_calls[N]) { g_unknown++; return 0; }
-  return ((WL_API uint64_t(*)(uint64_t, uint64_t, uint64_t, uint64_t))g_calls[N])(a, b, c, d);
+  const uint64_t* sp = (const uint64_t*)g[FEXCore::X86State::REG_RSP];   // [0]=return address, [1..4]=shadow space
+  return ((WL_API uint64_t(*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))g_calls[N])(a, b, c, d, sp[5], sp[6], sp[7]);
 }
 
 // ---------- stop when the guest runs 'hlt' ----------
@@ -132,6 +133,7 @@ int main(int argc, char** argv, char** const envp) {
   }
   STEP("exe mapped");
 
+  wl_set_image_base((uint64_t)(uintptr_t)base);
   // Stubs + stack + the 'hlt' the program returns to.
   uint8_t* stubs = Map(0, 0x10000);
   uint8_t* stack = Map(0, 0x100000);
@@ -166,7 +168,7 @@ int main(int argc, char** argv, char** const envp) {
 
   auto Thread = Sys->TM.CreateThread();
   Thread->Thread->CurrentFrame->Pointers.SynchronousExceptionHandler = reinterpret_cast<uintptr_t>(&SyncHandler);
-  uint64_t sp = (uint64_t)(uintptr_t)(stack + 0x100000) - 0x38;   // sp%16==8 at function entry
+  uint64_t sp = (uint64_t)(uintptr_t)(stack + 0x100000) - 0x108;   // sp%16==8 at function entry (extra room so stack arguments can be read)
   *(uint64_t*)sp = (uint64_t)(uintptr_t)stubs;                     // return address -> hlt
   Thread->Thread->CurrentFrame->State.rip = (uint64_t)(uintptr_t)(base + oh->entry);
   Thread->Thread->CurrentFrame->State.gregs[FEXCore::X86State::REG_RSP] = sp;
