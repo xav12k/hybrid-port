@@ -28,6 +28,34 @@ V="${DXVK_VERSION:-2.6.2}"
 mkdir -p build/dxvk && curl -fL -o build/dxvk/dxvk.tar.gz "https://github.com/doitsujin/dxvk/releases/download/v$V/dxvk-$V.tar.gz" && tar xzf build/dxvk/dxvk.tar.gz -C build/dxvk
 cp "build/dxvk/dxvk-$V/x64/d3d11.dll" "build/dxvk/dxvk-$V/x64/dxgi.dll" "$OUT"/ || true
 cp "build/dxvk/dxvk-$V/LICENSE" "$OUT/DXVK_LICENSE.txt" 2>/dev/null || true
+# A Turnip (Mesa, open source) Vulkan driver build for Adreno GPUs: the stock phone driver is too old for DXVK.
+mkdir -p build/turnip "$OUT/turnip"
+python3 -I - <<'PY' || echo "TURNIP: could not look up the release list"
+import json, re, urllib.request
+rel = json.load(urllib.request.urlopen("https://api.github.com/repos/K11MCH1/AdrenoToolsDrivers/releases?per_page=8"))
+for r in rel:
+    names = [a["name"] for a in r["assets"]]
+    print("TURNIP: release", r["name"], names)
+pick = None
+for r in rel:
+    for a in r["assets"]:
+        if re.match(r"(?i)turnip.*\.zip$", a["name"]) and "a8xx" not in a["name"].lower() and "gmem" not in a["name"].lower() and "sysmem" not in a["name"].lower() and "autotuner" not in a["name"].lower():
+            pick = a; break
+    if pick: break
+if not pick:
+    for r in rel:
+        for a in r["assets"]:
+            if re.match(r"(?i)turnip.*\.zip$", a["name"]): pick = a; break
+        if pick: break
+print("TURNIP: chosen", pick and pick["name"])
+if pick: urllib.request.urlretrieve(pick["browser_download_url"], "build/turnip/driver.zip")
+PY
+if [ -f build/turnip/driver.zip ]; then
+  (cd build/turnip && unzip -qo driver.zip && ls -la && cat meta.json 2>/dev/null)
+  cp build/turnip/meta.json "$OUT/turnip/" 2>/dev/null || true
+  cp build/turnip/*.so "$OUT/turnip/" 2>/dev/null || true
+  for so in build/turnip/*.so; do echo "TURNIP: needs:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$so" | grep NEEDED; done
+fi
 cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hybrid_test.dll "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'
 #!/data/data/com.termux/files/usr/bin/sh

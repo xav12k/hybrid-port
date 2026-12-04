@@ -3,6 +3,7 @@
 // because the program and the runner share one address space. Only a few calls need our own handling:
 // Windows-only surface calls, and the instance extension list.
 #include <dlfcn.h>
+#include <unistd.h>
 #include <cstdio>
 #include <cstdint>
 #include <cstring>
@@ -40,15 +41,48 @@ std::unordered_map<std::string, void*> g_overrides;           // vk name -> gues
 std::unordered_map<void*, void*> g_fwd;                       // host function -> guest stub
 bool g_warned_missing_lib = false;
 
+// Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
+std::string meta_library(const std::string& dir) {
+    FILE* f = fopen((dir + "/meta.json").c_str(), "rb"); if (!f) return "";
+    std::string t; char b[512]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f);
+    size_t k = t.find("\"libraryName\""); if (k == std::string::npos) return "";
+    k = t.find(':', k); k = t.find('"', k); if (k == std::string::npos) return "";
+    size_t e = t.find('"', k + 1); return e == std::string::npos ? "" : t.substr(k + 1, e - k - 1);
+}
+// Android "hardware module" Vulkan driver interface (what Mesa's Turnip builds for Android export).
+void* hal_get_gipa(void* lib) {
+    void* mod = dlsym(lib, "HAL_MODULE_INFO_SYM");
+    if (!mod) return nullptr;
+    typedef int (*open_fn)(const void*, const char*, void**);
+    void* methods = *(void**)((uint8_t*)mod + 32);                 // hw_module_t.methods
+    if (!methods) return nullptr;
+    open_fn open = *(open_fn*)methods;
+    void* dev = nullptr;
+    if (open(mod, "vk0", &dev) != 0 || !dev) return nullptr;
+    return *(void**)((uint8_t*)dev + 136);                         // hwvulkan_device_t.GetInstanceProcAddr (after hw_device_t, 64-bit layout)
+}
 bool open_host() {
     if (g_gipa) return true;
-    const char* names[] = {"libvulkan.so", "libvulkan.so.1"};
-    for (auto* n : names) { g_lib = dlopen(n, RTLD_NOW | RTLD_LOCAL); if (g_lib) break; }
-    if (!g_lib) { if (!g_warned_missing_lib) { fprintf(stderr, "vk: cannot open the phone's Vulkan library (libvulkan.so)\n"); g_warned_missing_lib = true; } return false; }
-    g_gipa = (PFN_gipa)dlsym(g_lib, "vkGetInstanceProcAddr");
-    if (!g_gipa) { fprintf(stderr, "vk: vkGetInstanceProcAddr not found\n"); return false; }
-    fprintf(stderr, "vk: host Vulkan library opened\n");
-    return true;
+    std::vector<std::string> candidates;
+    if (const char* e = getenv("HYBRID_VK_DRIVER")) candidates.push_back(e);
+    { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back("turnip/" + lib); }
+    candidates.push_back("libvulkan.so"); candidates.push_back("libvulkan.so.1");
+    for (auto& c : candidates) {
+        bool custom = c.find('/') != std::string::npos;
+        std::string path = c;
+        if (custom && c[0] != '/') { char cwd[1024]; if (getcwd(cwd, sizeof cwd)) path = std::string(cwd) + "/" + c; }
+        void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+        if (!lib) { fprintf(stderr, "vk: cannot open %s: %s\n", path.c_str(), dlerror()); continue; }
+        void* gipa = dlsym(lib, "vk_icdGetInstanceProcAddr");
+        if (!gipa) gipa = dlsym(lib, "vkGetInstanceProcAddr");
+        if (!gipa) gipa = hal_get_gipa(lib);
+        if (!gipa) { fprintf(stderr, "vk: %s has no Vulkan entry point\n", path.c_str()); continue; }
+        g_lib = lib; g_gipa = (PFN_gipa)gipa;
+        fprintf(stderr, "vk: using Vulkan driver %s\n", path.c_str());
+        return true;
+    }
+    if (!g_warned_missing_lib) { fprintf(stderr, "vk: no usable Vulkan driver found\n"); g_warned_missing_lib = true; }
+    return false;
 }
 
 // ----- our own handlers (called by the program with the Windows convention) -----
