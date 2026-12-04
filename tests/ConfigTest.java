@@ -14,7 +14,7 @@ public class ConfigTest {
         c.applyPreset("Battery"); check(c.fpsCap == 30, "battery preset");
         c.applyPreset("Performance"); check(c.framesQueued == 1, "performance preset");
 
-        Set<String> good = new HashSet<>(Arrays.asList("WWE2K19_x64.exe", "steam_api64.dll", "Bink2w64.dll", "oo2core_6_win64.dll", "D3DCompiler_47.dll", "pac"));
+        Set<String> good = new HashSet<>(Arrays.asList("WWE2K23_x64.exe", "steam_api64.dll", "Bink2w64.dll", "oo2core_9_win64.dll", "sound"));
         check(new FolderCheck(good).ok(), "good folder");
         Set<String> bad = new HashSet<>(good); bad.add("steam_api64.cdx"); bad.add("codex64.dll");
         FolderCheck f = new FolderCheck(bad);

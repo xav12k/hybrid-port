@@ -8,7 +8,7 @@ import java.util.Set;
 /** Checks the names of the files in the picked game folder. Pure Java, no Android classes. */
 public class FolderCheck {
     public static final String[] REQUIRED = {
-        "WWE2K19_x64.exe", "steam_api64.dll", "bink2w64.dll", "oo2core_6_win64.dll", "d3dcompiler_47.dll"
+        "WWE2K23_x64.exe", "steam_api64.dll", "bink2w64.dll", "oo2core_9_win64.dll"
     };
     // Leftovers from modified copies. These are not supported.
     public static final String[] UNSUPPORTED = {"codex64.dll", "steam_emu.ini", "steamclient64.dll"};
