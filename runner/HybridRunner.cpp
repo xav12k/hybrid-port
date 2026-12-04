@@ -47,17 +47,34 @@ static size_t g_used = 16;
 static uint8_t* g_peb = nullptr;
 static std::mutex g_stub_mu;
 static std::vector<void*> g_calls;       // stub number -> function in our Windows layer
+static std::vector<uint8_t> g_kinds;       // stub number -> 0 integer result, 1 float result, 2 double result
+static bool g_avx = false;
 static uint64_t g_unknown = 0;
 static bool g_fault = false;
 
 // ---------- calls from the guest into our layer (up to 7 arguments) ----------
+static uint64_t* XmmLow(FEXCore::Core::CpuStateFrame* F, int i) { return g_avx ? &F->State.xmm.avx.data[i][0] : &F->State.xmm.sse.data[i][0]; }
 static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
   auto& g = Frame->State.gregs;
   uint64_t a = g[FEXCore::X86State::REG_R10], b = g[FEXCore::X86State::REG_RDX];
   uint64_t c = g[FEXCore::X86State::REG_R8], d = g[FEXCore::X86State::REG_R9];
   if (N >= g_calls.size() || !g_calls[N]) { g_unknown++; return 0; }
   const uint64_t* sp = (const uint64_t*)g[FEXCore::X86State::REG_RSP];   // [0]=return address, [1..4]=shadow space, [5..]=extra arguments
-  return ((WL_API uint64_t(*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))g_calls[N])(a, b, c, d, sp[5], sp[6], sp[7]);
+  // Floating-point arguments travel in xmm0..3 (by position). On ARM the callee reads them from v0..v3 in order.
+  double x[4]; for (int i = 0; i < 4; i++) memcpy(&x[i], XmmLow(Frame, i), 8);
+  void* fn = g_calls[N];
+  switch (g_kinds[N]) {
+  case 1: {
+    float r = ((WL_API float (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double))fn)(a, b, c, d, sp[5], sp[6], sp[7], x[0], x[1], x[2], x[3]);
+    uint64_t bits = 0; memcpy(&bits, &r, 4); XmmLow(Frame, 0)[0] = bits; return g[FEXCore::X86State::REG_RAX];
+  }
+  case 2: {
+    double r = ((WL_API double (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double))fn)(a, b, c, d, sp[5], sp[6], sp[7], x[0], x[1], x[2], x[3]);
+    memcpy(XmmLow(Frame, 0), &r, 8); return g[FEXCore::X86State::REG_RAX];
+  }
+  default:
+    return ((WL_API uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double))fn)(a, b, c, d, sp[5], sp[6], sp[7], x[0], x[1], x[2], x[3]);
+  }
 }
 
 // ---------- stop when the guest runs 'hlt' ----------
@@ -85,7 +102,7 @@ static uint8_t* PeMap(uint64_t wanted, size_t size) { return GuestMap(wanted, si
 static void* MakeStub(void* fn) {
   std::lock_guard<std::mutex> lk(g_stub_mu);
   if (g_used + 16 > 0x10000) return nullptr;
-  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn);
+  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back((uint8_t)wl_fp_kind(fn));
   uint32_t num = 0x10000 + n;
   uint8_t* s = g_stubs + g_used; g_used += 16;
   const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
@@ -175,7 +192,8 @@ int main(int argc, char** argv, char** const envp) {
   if (!g_stubs || !g_peb) { fprintf(stderr, "cannot map stubs/peb\n"); return 100; }
   memset(g_peb, 0, 0x1000);
   g_stubs[0] = 0xF4;  // hlt: where guest threads return to
-  g_calls.reserve(4000);   // never reallocate while other guest threads read it
+  g_avx = HostFeatures.SupportsAVX();
+  g_calls.reserve(4000); g_kinds.reserve(4000);   // never reallocate while other guest threads read it
   wl_set_stub_maker(MakeStub);
   wl_set_thread_spawner(SpawnThread);
 

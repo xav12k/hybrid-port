@@ -329,7 +329,7 @@ extern "C" void wl_crt_register(void (*reg)(const char*, void*)) {
     R("__p___argc", w_p_argc); R("__p___argv", w_p_argv); R("__p___wargv", w_p_wargv); R("__p__environ", w_p_environ); R("__p__wenviron", w_p_wenviron);
     R("getenv", w_getenv); R("_errno", w_errno); R("strerror", w_strerror); R("exit", w_exit); R("_exit", w_exit); R("abort", w_abort); R("signal", w_signal); R("rand_s", w_rand_s);
     R("___lc_codepage_func", w_codepage); R("___mb_cur_max_func", w_mbcurmax); R("setlocale", w_setlocale); R("localeconv", w_localeconv);
-    R("fmaxf", w_fmaxf); R("fminf", w_fminf); R("powf", w_powf);
+    R("fmaxf:f", w_fmaxf); R("fminf:f", w_fminf); R("powf:f", w_powf);
     R("__daylight", w_daylight); R("__timezone", w_timezone); R("__tzname", w_tzname); R("_tzset", w_tzset); R("strftime", w_strftime); R("wcsftime", w_wcsftime);
     R("__intrinsic_setjmpex", w_setjmp_unsupported); R("longjmp", w_longjmp_unsupported);
     // kernel32 extras

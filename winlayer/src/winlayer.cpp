@@ -335,8 +335,12 @@ std::unordered_map<std::string, std::vector<uint8_t>>& blobs() {
 }
 
 std::unordered_map<std::string, void*>* g_table = nullptr;
-void reg_fn(const char* name, void* fn) {
-    std::string k = std::string("kernel32.dll!") + name;
+std::unordered_map<void*, int> g_fpkind;
+void reg_fn(const char* name0, void* fn) {
+    std::string nm = name0; int kind = 0;
+    if (nm.size() > 2 && nm[nm.size() - 2] == ':') { kind = nm.back() == 'f' ? 1 : 2; nm.resize(nm.size() - 2); }
+    if (kind) g_fpkind[fn] = kind;
+    std::string k = std::string("kernel32.dll!") + nm;
     for (auto& c : k) c = (char)tolower((unsigned char)c);
     (*g_table)[k] = fn;
 }
@@ -435,3 +439,4 @@ extern "C" uint64_t wl_resolve_module_handle(const char* name) {
     return 0;
 }
 extern "C" void wl_set_last_error(uint32_t e) { t_lasterr = e; }
+extern "C" int wl_fp_kind(void* fn) { auto it = g_fpkind.find(fn); return it == g_fpkind.end() ? 0 : it->second; }

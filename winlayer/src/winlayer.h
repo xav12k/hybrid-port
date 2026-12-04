@@ -30,6 +30,7 @@ void wl_set_dll_hooks(wl_dll_load_t load, wl_dll_getproc_t getproc);
 const uint8_t* wl_resolve_code(const char* dll, const char* name, size_t* len);
 uint64_t wl_resolve_module_handle(const char* name);   // 0x7000 for system dlls, image base for NULL, 0 if unknown
 void wl_set_last_error(uint32_t e);
+int wl_fp_kind(void* fn);   // 0 = integer result, 1 = returns float in xmm0, 2 = returns double in xmm0
 size_t wl_missing_count(void);
 const char* wl_missing_at(size_t i);
 
