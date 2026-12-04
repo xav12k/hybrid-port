@@ -1,0 +1,38 @@
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.cpp b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.cpp
+index a7a432b..78ab83e 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.cpp
+@@ -826,6 +826,8 @@ uint32_t SyscallHandler::CalculateGuestKernelVersion() {
+   return std::max(LinuxVersion::KernelVersion(5, 15), std::min(LinuxVersion::KernelVersion(6, 11), GetHostKernelVersion()));
+ }
+ 
++uint64_t (*HybridHostCall)(FEXCore::Core::CpuStateFrame*, uint64_t) = nullptr;
++
+ template<bool Is64Bit>
+ void SyscallHandler::HandleSyscallImpl(FEXCore::Core::CpuStateFrame* Frame, uint64_t JITPC) {
+   auto SetResult = [](FEXCore::Core::CpuStateFrame* Frame, uint64_t Result) {
+@@ -857,6 +859,10 @@ void SyscallHandler::HandleSyscallImpl(FEXCore::Core::CpuStateFrame* Frame, uint
+   }
+ 
+   const auto SyscallNum = GetArg(Is64Bit, Frame, 0);
++  if (SyscallNum >= 0x10000 && HybridHostCall) {
++    SetResult(Frame, HybridHostCall(Frame, SyscallNum - 0x10000));
++    return;
++  }
+   if (SyscallNum >= Definitions.size()) {
+     SetResult(Frame, -ENOSYS);
+     return;
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.h b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.h
+index d720866..8a09d99 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.h
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/Syscalls.h
+@@ -117,6 +117,9 @@ public:
+   virtual void AddVirtualPage(FEXCore::Core::InternalThreadState* Thread, uint64_t addr, size_t length, int prot) = 0;
+ };
+ 
++// Hybrid port: calls with number >= 0x10000 go to our own Windows layer.
++extern uint64_t (*HybridHostCall)(FEXCore::Core::CpuStateFrame*, uint64_t);
++
+ class SyscallHandler : public FEXCore::HLE::SyscallHandler,
+                        public SyscallMmapInterface,
+                        FEXCore::HLE::SourcecodeResolver,

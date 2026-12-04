@@ -1,0 +1,5 @@
+# Copied into FEX's Source/Tools/HybridRunner by stage 9. Builds our own runner on top of FEXCore.
+list(APPEND LIBS FEXCore Common JemallocLibs Threads::Threads LinuxEmulation CommonTools)
+add_executable(HybridRunner HybridRunner.cpp winlayer.cpp)
+target_include_directories(HybridRunner PRIVATE ${CMAKE_BINARY_DIR}/generated)
+target_link_libraries(HybridRunner PRIVATE ${LIBS})

@@ -47,6 +47,8 @@ jobs:
     if: ${{ inputs.probe_fex }}
     needs: stages
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install tools
@@ -57,6 +59,14 @@ jobs:
         run: ./stages/stage05_fex_android_probe.sh
       - name: Stage 8 - FEX phone test package
         run: ./stages/stage08_fex_package.sh
+      - name: Stage 9 - our runner (HybridRunner) package
+        run: ./stages/stage09_runner_package.sh
+      - name: Publish the test package (public download link)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete test-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create test-latest build/pkg/hybrid-test.zip --repo "$GITHUB_REPOSITORY" --prerelease --title "Latest phone test" --notes "Test build. Download link is used by the Termux test command."
       - name: Upload FEX test package
         uses: actions/upload-artifact@v4
         with:
