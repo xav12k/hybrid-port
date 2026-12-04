@@ -19,7 +19,7 @@ RUN=$(find build/fex-android -name HybridRunner -type f | head -1)
 OUT=build/pkg/hybrid-test
 rm -rf "$OUT" && mkdir -p "$OUT"
 "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip -o "$OUT/HybridRunner" "$RUN"
-cp build/testpe/hello_pe.exe build/testpe/hello_win.exe "$OUT"/
+cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'
 #!/data/data/com.termux/files/usr/bin/sh
 cd "$(dirname "$0")"
@@ -30,6 +30,9 @@ echo "--- test 1 exit code: $r1 (0 = good)"
 echo "== Test 2: memory, heap, files, locks, TLS =="
 ./HybridRunner hello_win.exe; r2=$?
 echo "--- test 2 exit code: $r2 (0 = good)"
+echo "== Test 3: threads, events, text, GetProcAddress =="
+./HybridRunner hello_thr.exe; r3=$?
+echo "--- test 3 exit code: $r3 (0 = good)"
 rm -f hybrid_test.tmp
 EOS
 (cd build/pkg && rm -f hybrid-test.zip && python3 -c "import shutil;shutil.make_archive('hybrid-test','zip','hybrid-test')")

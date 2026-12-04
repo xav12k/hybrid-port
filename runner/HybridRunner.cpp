@@ -26,6 +26,8 @@
 #include <cstdio>
 #include <cstring>
 #include <vector>
+#include <mutex>
+#include <thread>
 #include <sys/mman.h>
 #include "winlayer.h"
 
@@ -71,13 +73,62 @@ static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
 }
 
 // ---------- stop when the guest runs 'hlt' ----------
-static jmp_buf g_jump;
+static thread_local jmp_buf g_jump;
 static bool g_fault = false;
 [[noreturn]] static void SyncHandler(FEXCore::Context::Context*, FEXCore::Core::CpuStateFrame* Frame) {
   auto T = FEX::HLE::ThreadManager::GetStateObjectFromCPUState(Frame);
   auto& F = T->Thread->CurrentFrame->SynchronousFaultData;
   g_fault = F.Signal != FEXCore::Core::FAULT_SIGSEGV || reinterpret_cast<uint8_t*>(T->Thread->CurrentFrame->State.rip)[0] != 0xF4;
   longjmp(g_jump, 1);
+}
+
+
+// ---------- shared state for stubs and extra guest threads ----------
+static FEXCore::Context::Context* g_ctx = nullptr;
+static FEX::HLE::SyscallHandler* g_sys = nullptr;
+static FEX::HLE::SignalDelegator* g_sig = nullptr;
+static uint8_t* g_stubs = nullptr;
+static size_t g_used = 16;
+static std::mutex g_stub_mu;
+
+static uint8_t* GuestMap(uint64_t addr, size_t size) {
+  void* r = g_sys->GuestMmap(nullptr, (void*)addr, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE | (addr ? MAP_FIXED : 0), -1, 0);
+  return (r == MAP_FAILED || (addr && r != (void*)addr)) ? nullptr : (uint8_t*)r;
+}
+
+// Makes a guest-callable stub for one layer function and returns the stub's address.
+static void* MakeStub(void* fn) {
+  std::lock_guard<std::mutex> lk(g_stub_mu);
+  if (g_used + 16 > 0x10000) return nullptr;
+  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn);
+  uint32_t num = 0x10000 + n;
+  uint8_t* s = g_stubs + g_used; g_used += 16;
+  const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
+  memcpy(s, code, sizeof code);
+  return s;
+}
+
+// Starts another guest thread: its own FEX thread running on its own host thread.
+static void SpawnThread(uint64_t entry, uint64_t param, void* token) {
+  std::thread([=] {
+    uint8_t* stack = GuestMap(0, 0x100000);
+    if (!stack) { wl_thread_done(token, 0xFFFFFFFFu); return; }
+    auto T = g_sys->TM.CreateThread();
+    auto* F = T->Thread->CurrentFrame;
+    F->Pointers.SynchronousExceptionHandler = reinterpret_cast<uintptr_t>(&SyncHandler);
+    uint64_t sp = (uint64_t)(uintptr_t)(stack + 0x100000) - 0x108;
+    *(uint64_t*)sp = (uint64_t)(uintptr_t)g_stubs;                 // return address -> hlt
+    F->State.rip = entry;
+    F->State.gregs[FEXCore::X86State::REG_RSP] = sp;
+    F->State.gregs[FEXCore::X86State::REG_RCX] = param;           // first argument (Windows convention)
+    g_sys->TM.TrackThread(T);
+    g_sig->RegisterTLSState(T);
+    if (!setjmp(g_jump)) g_ctx->ExecuteThread(T->Thread);
+    uint32_t code = (uint32_t)T->Thread->CurrentFrame->State.gregs[FEXCore::X86State::REG_RAX];
+    g_sig->UninstallTLSState(T);
+    g_sys->TM.DestroyThread(T, true);
+    wl_thread_done(token, code);
+  }).detach();
 }
 
 int main(int argc, char** argv, char** const envp) {
@@ -117,11 +168,9 @@ int main(int argc, char** argv, char** const envp) {
   FEX::HLE::HybridHostCall = HostCall;
   if (!CTX->InitCore()) return 1;
   STEP("core initialized");
+  g_ctx = CTX.get(); g_sys = Sys.get(); g_sig = Signals.get();
 
-  auto Map = [&](uint64_t addr, size_t size) -> uint8_t* {
-    void* r = Sys->GuestMmap(nullptr, (void*)addr, size, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_ANONYMOUS | MAP_PRIVATE | (addr ? MAP_FIXED : 0), -1, 0);
-    return (r == MAP_FAILED || (addr && r != (void*)addr)) ? nullptr : (uint8_t*)r;
-  };
+  auto Map = [&](uint64_t addr, size_t size) -> uint8_t* { return GuestMap(addr, size); };
 
   // Map the program at its wanted address (no relocations needed then).
   uint8_t* base = Map(oh->imagebase, oh->imagesz);
@@ -139,7 +188,10 @@ int main(int argc, char** argv, char** const envp) {
   uint8_t* stack = Map(0, 0x100000);
   if (!stubs || !stack) { fprintf(stderr, "cannot map stubs/stack\n"); return 100; }
   stubs[0] = 0xF4;  // hlt: where main returns to
-  size_t used = 16;
+  g_stubs = stubs;
+  g_calls.reserve(4000);   // never reallocate while other guest threads read it
+  wl_set_stub_maker(MakeStub);
+  wl_set_thread_spawner(SpawnThread);
 
   int total = 0, missing = 0;
   if (oh->ndirs > 1 && oh->dirs[1].size) {
@@ -153,11 +205,8 @@ int main(int argc, char** argv, char** const envp) {
         else name = (const char*)(base + (*look & 0x7fffffff) + 2);
         void* fn = wl_resolve(dll, name);
         if (!fn) { missing++; continue; }
-        uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn);
-        uint32_t num = 0x10000 + n;
-        uint8_t* s = stubs + used; used += 16;
-        const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
-        memcpy(s, code, sizeof code);
+        uint8_t* s = (uint8_t*)MakeStub(fn);
+        if (!s) { fprintf(stderr, "out of stub space\n"); return 100; }
         *thunk = (uint64_t)(uintptr_t)s;
       }
     }

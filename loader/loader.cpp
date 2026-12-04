@@ -7,6 +7,7 @@
 #include <cstring>
 #include <vector>
 #include <sys/mman.h>
+#include <thread>
 
 #pragma pack(push, 1)
 struct DosHdr { uint16_t magic; uint8_t pad[58]; uint32_t lfanew; };
@@ -30,6 +31,9 @@ struct RelocBlk { uint32_t rva, size; };
 #define WL_API
 #endif
 
+static void native_spawn(uint64_t entry, uint64_t param, void* token) {
+    std::thread([=] { uint32_t rc = ((WL_API uint32_t (*)(uint64_t))entry)(param); wl_thread_done(token, rc); }).detach();
+}
 static bool fail(const char* m) { fprintf(stderr, "loader: %s\n", m); return false; }
 
 int main(int argc, char** argv) {
@@ -76,6 +80,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    wl_set_thread_spawner(native_spawn);
     wl_set_image_base((uint64_t)(uintptr_t)base);
     // Imports: ask the Windows layer for every function.
     int missing = 0, total = 0;

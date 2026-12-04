@@ -5,6 +5,9 @@
 #include <ctime>
 #include <cstring>
 #include <mutex>
+#include <memory>
+#include <condition_variable>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cerrno>
@@ -44,6 +47,7 @@ const uint32_t ERR_FILE_NOT_FOUND = 2, ERR_ACCESS = 5, ERR_INVALID_HANDLE = 6, E
 WL_API uint32_t wl_GetLastError() { return t_lasterr; }
 WL_API void wl_SetLastError(uint32_t e) { t_lasterr = e; }
 
+bool close_obj(uint64_t h);
 // Handles: 0x100 + file descriptor. Standard handles map to fd 0/1/2.
 inline int fd_of(uint64_t h) { return (h >= 0x100 && h < 0x100000) ? (int)(h - 0x100) : -1; }
 WL_API uint64_t wl_GetStdHandle(uint32_t n) {
@@ -77,6 +81,7 @@ WL_API uint64_t wl_CreateFileA(const char* name, uint32_t access, uint32_t, void
     return 0x100 + (uint64_t)fd;
 }
 WL_API int wl_CloseHandle(uint64_t h) {
+    if (h >= 0x200000) return close_obj(h);
     int fd = fd_of(h); if (fd < 3) return fd >= 0;   // never close the console
     return close(fd) == 0;
 }
@@ -154,6 +159,133 @@ WL_API void wl_GetSystemInfo(SYSINFO* si) {
     si->type = 8664; si->gran = 65536;
 }
 
+// ---- Phase 3, batch 2: threads, events, waits, text conversion, modules, time ----
+wl_stub_maker_t g_stub_maker = nullptr;
+wl_thread_spawner_t g_spawner = nullptr;
+
+struct Obj { bool is_thread = false, manual = false, signaled = false; uint32_t exit_code = 259; std::mutex m; std::condition_variable cv; };
+std::mutex g_obj_mu;
+std::unordered_map<uint64_t, std::shared_ptr<Obj>> g_objs;
+uint64_t g_next_obj = 0x200000;
+bool close_obj(uint64_t h) { std::lock_guard<std::mutex> lk(g_obj_mu); return g_objs.erase(h) ? 1 : 0; }
+uint64_t add_obj(std::shared_ptr<Obj> o) { std::lock_guard<std::mutex> lk(g_obj_mu); uint64_t h = g_next_obj; g_next_obj += 4; g_objs[h] = o; return h; }
+std::shared_ptr<Obj> get_obj(uint64_t h) { std::lock_guard<std::mutex> lk(g_obj_mu); auto it = g_objs.find(h); return it == g_objs.end() ? nullptr : it->second; }
+
+WL_API uint64_t wl_CreateEventA(void*, int manual, int initial, const char*) {
+    auto o = std::make_shared<Obj>(); o->manual = manual; o->signaled = initial; return add_obj(o);
+}
+WL_API int wl_SetEvent(uint64_t h) { auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0; } { std::lock_guard<std::mutex> lk(o->m); o->signaled = true; } o->cv.notify_all(); return 1; }
+WL_API int wl_ResetEvent(uint64_t h) { auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0; } std::lock_guard<std::mutex> lk(o->m); o->signaled = false; return 1; }
+WL_API uint32_t wl_WaitForSingleObject(uint64_t h, uint32_t ms) {
+    auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0xFFFFFFFFu; }
+    std::unique_lock<std::mutex> lk(o->m);
+    auto ready = [&] { return o->signaled; };
+    if (ms == 0xFFFFFFFFu) o->cv.wait(lk, ready);
+    else if (!o->cv.wait_for(lk, std::chrono::milliseconds(ms), ready)) return 0x102;   // WAIT_TIMEOUT
+    if (!o->manual && !o->is_thread) o->signaled = false;                              // auto-reset event
+    return 0;
+}
+WL_API uint32_t wl_WaitForMultipleObjects(uint32_t n, const uint64_t* hs, int all, uint32_t ms) {
+    auto start = std::chrono::steady_clock::now();
+    for (;;) {
+        uint32_t ready = 0, first = 0xFFFFFFFFu;
+        for (uint32_t i = 0; i < n; i++) {
+            auto o = get_obj(hs[i]); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0xFFFFFFFFu; }
+            std::lock_guard<std::mutex> lk(o->m);
+            if (o->signaled) { ready++; if (first == 0xFFFFFFFFu) first = i; }
+        }
+        if (all ? ready == n : ready > 0) {
+            for (uint32_t i = 0; i < n; i++) { auto o = get_obj(hs[i]); std::lock_guard<std::mutex> lk(o->m); if (o->signaled && !o->manual && !o->is_thread) o->signaled = false; }
+            return all ? 0 : first;
+        }
+        if (ms != 0xFFFFFFFFu && std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(ms)) return 0x102;
+        usleep(500);
+    }
+}
+WL_API uint64_t wl_CreateThread(void*, uint64_t, uint64_t entry, uint64_t param, uint32_t, uint32_t* tid) {
+    if (!g_spawner) { t_lasterr = ERR_INVALID; return 0; }
+    auto o = std::make_shared<Obj>(); o->is_thread = true;
+    uint64_t h = add_obj(o);
+    if (tid) *tid = (uint32_t)h;
+    g_spawner(entry, param, new std::shared_ptr<Obj>(o));
+    return h;
+}
+WL_API int wl_GetExitCodeThread(uint64_t h, uint32_t* code) { auto o = get_obj(h); if (!o) return 0; std::lock_guard<std::mutex> lk(o->m); *code = o->exit_code; return 1; }
+WL_API int wl_SwitchToThread() { sched_yield(); return 1; }
+WL_API int wl_SetThreadPriority(uint64_t, int) { return 1; }
+
+// Text conversion. We treat every "ANSI" code page as UTF-8 (fine for file names and our own text).
+WL_API int wl_MultiByteToWideChar(uint32_t, uint32_t, const char* s, int n, uint16_t* out, int outn) {
+    if (n < 0) n = (int)strlen(s) + 1;
+    int w = 0;
+    for (int i = 0; i < n;) {
+        uint32_t c = (uint8_t)s[i];
+        int len = c < 0x80 ? 1 : (c >> 5) == 6 ? 2 : (c >> 4) == 14 ? 3 : (c >> 3) == 30 ? 4 : 1;
+        if (len == 1) { if (c >= 0x80) c = 0xFFFD; }
+        else { if (i + len > n) { c = 0xFFFD; len = 1; } else { c &= (0xFF >> (len + 1)); for (int k = 1; k < len; k++) c = (c << 6) | ((uint8_t)s[i + k] & 0x3F); } }
+        i += len;
+        int units = c >= 0x10000 ? 2 : 1;
+        if (out) { if (w + units > outn) { t_lasterr = 122; return 0; } if (units == 2) { c -= 0x10000; out[w] = 0xD800 + (c >> 10); out[w + 1] = 0xDC00 + (c & 0x3FF); } else out[w] = (uint16_t)c; }
+        w += units;
+    }
+    return w;
+}
+WL_API int wl_WideCharToMultiByte(uint32_t, uint32_t, const uint16_t* s, int n, char* out, int outn, const char*, int*) {
+    if (n < 0) { n = 0; while (s[n]) n++; n++; }
+    int w = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t c = s[i];
+        if (c >= 0xD800 && c < 0xDC00 && i + 1 < n && s[i + 1] >= 0xDC00 && s[i + 1] < 0xE000) { c = 0x10000 + ((c - 0xD800) << 10) + (s[i + 1] - 0xDC00); i++; }
+        uint8_t b[4]; int len;
+        if (c < 0x80) { b[0] = c; len = 1; }
+        else if (c < 0x800) { b[0] = 0xC0 | (c >> 6); b[1] = 0x80 | (c & 0x3F); len = 2; }
+        else if (c < 0x10000) { b[0] = 0xE0 | (c >> 12); b[1] = 0x80 | ((c >> 6) & 0x3F); b[2] = 0x80 | (c & 0x3F); len = 3; }
+        else { b[0] = 0xF0 | (c >> 18); b[1] = 0x80 | ((c >> 12) & 0x3F); b[2] = 0x80 | ((c >> 6) & 0x3F); b[3] = 0x80 | (c & 0x3F); len = 4; }
+        if (out) { if (w + len > outn) { t_lasterr = 122; return 0; } memcpy(out + w, b, len); }
+        w += len;
+    }
+    return w;
+}
+WL_API uint32_t wl_GetACP() { return 65001; }
+WL_API uint32_t wl_GetEnvironmentVariableA(const char* name, char* buf, uint32_t n) {
+    const char* v = name ? getenv(name) : nullptr;
+    if (!v) { t_lasterr = 203; return 0; }
+    uint32_t len = (uint32_t)strlen(v);
+    if (len + 1 > n) return len + 1;
+    memcpy(buf, v, len + 1); return len;
+}
+WL_API uint32_t wl_GetModuleFileNameA(uint64_t, char* buf, uint32_t n) {
+    const char* nm = "C:\\game\\game.exe"; uint32_t len = (uint32_t)strlen(nm);
+    if (len + 1 > n) { t_lasterr = 122; return 0; }
+    memcpy(buf, nm, len + 1); return len;
+}
+// Modules: only our own Windows layer exists, so every known system DLL name maps to one fake handle.
+bool known_dll(const char* n) {
+    std::string s = n ? n : ""; for (auto& c : s) c = (char)tolower((unsigned char)c);
+    static const char* ok[] = {"kernel32", "kernel32.dll", "kernelbase", "kernelbase.dll", "user32", "user32.dll", "ntdll", "ntdll.dll", "advapi32", "advapi32.dll"};
+    for (auto* k : ok) if (s == k) return true;
+    return false;
+}
+WL_API uint64_t wl_LoadLibraryA(const char* n) { if (known_dll(n)) return 0x7000; t_lasterr = 126; return 0; }
+void* wl_resolve_any(const char* name);   // defined below, after the table
+WL_API void* wl_GetProcAddress(uint64_t, const char* name) {
+    if ((uint64_t)name < 0x10000) { t_lasterr = 127; return nullptr; }
+    void* fn = wl_resolve_any(name);
+    if (!fn) { t_lasterr = 127; return nullptr; }
+    return g_stub_maker ? g_stub_maker(fn) : fn;
+}
+WL_API int wl_FreeLibrary(uint64_t) { return 1; }
+
+// Time and misc.
+WL_API void wl_GetSystemTimeAsFileTime(uint64_t* ft) {
+    timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+    *ft = ((uint64_t)ts.tv_sec + 11644473600ull) * 10000000ull + ts.tv_nsec / 100;
+}
+WL_API int wl_IsDebuggerPresent() { return 0; }
+WL_API void wl_OutputDebugStringA(const char* s) { if (s) fprintf(stderr, "[game debug] %s", s); }
+WL_API void* wl_SetUnhandledExceptionFilter(void*) { return nullptr; }
+WL_API uint32_t wl_GetCurrentProcessorNumber() { return 0; }
+
 std::unordered_map<std::string, void*>& table() {
     static std::unordered_map<std::string, void*> t = {
         {"kernel32.dll!gettickcount64",           (void*)&wl_GetTickCount64},
@@ -181,6 +313,18 @@ std::unordered_map<std::string, void*>& table() {
         {"kernel32.dll!getcurrentprocess",(void*)&wl_GetCurrentProcess},{"kernel32.dll!sleep",(void*)&wl_Sleep},
         {"kernel32.dll!exitprocess",(void*)&wl_ExitProcess},{"kernel32.dll!lstrlena",(void*)&wl_lstrlenA},
         {"kernel32.dll!getsysteminfo",(void*)&wl_GetSystemInfo},
+        {"kernel32.dll!createeventa",(void*)&wl_CreateEventA},{"kernel32.dll!setevent",(void*)&wl_SetEvent},
+        {"kernel32.dll!resetevent",(void*)&wl_ResetEvent},{"kernel32.dll!waitforsingleobject",(void*)&wl_WaitForSingleObject},
+        {"kernel32.dll!waitformultipleobjects",(void*)&wl_WaitForMultipleObjects},{"kernel32.dll!createthread",(void*)&wl_CreateThread},
+        {"kernel32.dll!getexitcodethread",(void*)&wl_GetExitCodeThread},{"kernel32.dll!switchtothread",(void*)&wl_SwitchToThread},
+        {"kernel32.dll!setthreadpriority",(void*)&wl_SetThreadPriority},
+        {"kernel32.dll!multibytetowidechar",(void*)&wl_MultiByteToWideChar},{"kernel32.dll!widechartomultibyte",(void*)&wl_WideCharToMultiByte},
+        {"kernel32.dll!getacp",(void*)&wl_GetACP},{"kernel32.dll!getenvironmentvariablea",(void*)&wl_GetEnvironmentVariableA},
+        {"kernel32.dll!getmodulefilenamea",(void*)&wl_GetModuleFileNameA},{"kernel32.dll!loadlibrarya",(void*)&wl_LoadLibraryA},
+        {"kernel32.dll!getprocaddress",(void*)&wl_GetProcAddress},{"kernel32.dll!freelibrary",(void*)&wl_FreeLibrary},
+        {"kernel32.dll!getsystemtimeasfiletime",(void*)&wl_GetSystemTimeAsFileTime},{"kernel32.dll!isdebuggerpresent",(void*)&wl_IsDebuggerPresent},
+        {"kernel32.dll!outputdebugstringa",(void*)&wl_OutputDebugStringA},{"kernel32.dll!setunhandledexceptionfilter",(void*)&wl_SetUnhandledExceptionFilter},
+        {"kernel32.dll!getcurrentprocessornumber",(void*)&wl_GetCurrentProcessorNumber},
     };
     return t;
 }
@@ -192,6 +336,10 @@ std::string key(const char* dll, const char* name) {
     std::string k = std::string(dll) + "!" + name;
     for (auto& c : k) c = (char)tolower((unsigned char)c);
     return k;
+}
+void* wl_resolve_any(const char* name) {
+    auto it = table().find(key("kernel32.dll", name));
+    return it == table().end() ? nullptr : it->second;
 }
 } // namespace
 
@@ -207,3 +355,11 @@ extern "C" size_t wl_missing_count(void) { std::lock_guard<std::mutex> lk(g_mu);
 extern "C" const char* wl_missing_at(size_t i) { std::lock_guard<std::mutex> lk(g_mu); return i < g_missing.size() ? g_missing[i].c_str() : nullptr; }
 
 extern "C" void wl_set_image_base(uint64_t b) { g_image_base = b; }
+extern "C" void wl_set_stub_maker(wl_stub_maker_t f) { g_stub_maker = f; }
+extern "C" void wl_set_thread_spawner(wl_thread_spawner_t f) { g_spawner = f; }
+extern "C" void wl_thread_done(void* token, uint32_t code) {
+    auto* sp = (std::shared_ptr<Obj>*)token;
+    { std::lock_guard<std::mutex> lk((*sp)->m); (*sp)->exit_code = code; (*sp)->signaled = true; }
+    (*sp)->cv.notify_all();
+    delete sp;
+}
