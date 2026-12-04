@@ -1,0 +1,80 @@
+diff --git a/Source/Tools/TestHarnessRunner/TestHarnessRunner.cpp b/Source/Tools/TestHarnessRunner/TestHarnessRunner.cpp
+index a8d5b26..63f9a24 100644
+--- a/Source/Tools/TestHarnessRunner/TestHarnessRunner.cpp
++++ b/Source/Tools/TestHarnessRunner/TestHarnessRunner.cpp
+@@ -138,11 +138,20 @@ void SynchronousExceptionHandler(FEXCore::Context::Context* CTX, FEXCore::Core::
+ 
+ } // namespace SynchronousException
+ 
++#include <cstdio>
++#define STEP(x) do { fprintf(stderr, "STEP: %s\n", x); fflush(stderr); } while (0)
++
+ int main(int argc, char** argv, char** const envp) {
+-#ifndef _WIN32
++  STEP("start");
++#if !defined(_WIN32) && !defined(__ANDROID__)
+   auto SBRKPointer = FEX::SBRKAllocations::DisableSBRKAllocations();
++#elif !defined(_WIN32)
++  // Android's libc is not glibc: skip the sbrk and glibc allocator tricks.
++  void* SBRKPointer = reinterpret_cast<void*>(~0ULL);
+ #endif
++#ifndef __ANDROID__
+   FEXCore::Allocator::GLIBCScopedFault GLIBFaultScope;
++#endif
+   LogMan::Throw::InstallHandler(AssertHandler);
+   LogMan::Msg::InstallHandler(MsgHandler);
+ 
+@@ -150,6 +159,7 @@ int main(int argc, char** argv, char** const envp) {
+   FEXCore::Config::Initialize();
+   FEXCore::Config::AddLayer(FEX::Config::CreateEnvironmentLayer(envp));
+   FEXCore::Config::Load();
++  STEP("config loaded");
+ 
+   if (argc < 3) {
+     LogMan::Msg::EFmt("Not enough arguments");
+@@ -196,7 +206,9 @@ int main(int argc, char** argv, char** const envp) {
+   FEXCore::Core::CPUState State;
+ 
+   auto HostFeatures = FEX::FetchHostFeatures(Loader.Is64BitMode());
++  STEP("host features read");
+   auto CTX = FEXCore::Context::Context::CreateNewContext(HostFeatures);
++  STEP("context created");
+ 
+ #ifndef _WIN32
+   auto SignalDelegation = FEX::HLE::CreateSignalDelegator(CTX.get(), {}, HostFeatures.SupportsAVX(), HostFeatures.SupportsSVE256());
+@@ -293,12 +305,15 @@ int main(int argc, char** argv, char** const envp) {
+   };
+ #endif
+ 
++  STEP("syscall handler created");
+   CTX->SetSignalDelegator(SignalDelegation.get());
+   CTX->SetSyscallHandler(SyscallHandler.get());
+ 
++  STEP("before InitCore");
+   if (!CTX->InitCore()) {
+     return 1;
+   }
++  STEP("core initialized");
+ 
+   if (!IsHostRunner) {
+     // Run through FEX
+@@ -308,7 +323,9 @@ int main(int argc, char** argv, char** const envp) {
+       return -ENOEXEC;
+     }
+ 
++    STEP("memory mapped");
+     auto ParentThread = SyscallHandler->TM.CreateThread();
++    STEP("thread created");
+     ParentThread->Thread->CurrentFrame->Pointers.SynchronousExceptionHandler =
+       reinterpret_cast<uintptr_t>(&SynchronousException::SynchronousExceptionHandler);
+     ParentThread->Thread->CurrentFrame->State.rip = Loader.DefaultRIP();
+@@ -321,7 +338,9 @@ int main(int argc, char** argv, char** const envp) {
+ 
+     int LongJumpVal = setjmp(SynchronousException::LongJump);
+     if (!LongJumpVal) {
++      STEP("running guest code");
+       CTX->ExecuteThread(ParentThread->Thread);
++      STEP("guest code finished");
+     }
+ 
+     // Just re-use compare state. It also checks against the expected values in config.
