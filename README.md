@@ -32,6 +32,7 @@ Windows function or a crash. Then we fix that.
 - [x] Launcher settings page (presets, render scale, FPS cap, frames queued, shader cache, CPU backend, driver) and game folder check (logic tested; Android screens not built yet)
 - [x] Run FEX on the phone (tested: x86-64 code ran correctly on a real phone)
 - [x] Own runner on FEX: a Windows program runs on the phone through FEX + our Windows layer (tested)
+- [x] Windows layer basics on the phone: files, memory, heap, TLS, locks, console (tested)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 
