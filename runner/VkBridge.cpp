@@ -158,6 +158,7 @@ WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* 
     if (r) return r;
     std::vector<uint8_t> all((n + 1) * 260);
     r = fn(layer, &n, all.data()); if (r < 0) return r;
+    if (g_trace) { std::string nm; for (uint32_t k = 0; k < n; k++) { nm += (const char*)(all.data() + k * 260); nm += " "; } fprintf(stderr, "vk: instance extensions: %s\n", nm.c_str()); }
     if (!layer) {   // pretend the Windows surface extension exists (we translate it later)
         memset(all.data() + n * 260, 0, 260); strcpy((char*)(all.data() + n * 260), "VK_KHR_win32_surface"); *(uint32_t*)(all.data() + n * 260 + 256) = 6; n++;
     }
