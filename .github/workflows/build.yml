@@ -11,6 +11,10 @@ on:
         description: "Try to build FEX for Android with the NDK? (a test, may show errors)"
         type: boolean
         default: false
+      probe_box64:
+        description: "Try to build Box64 for Android with the NDK?"
+        type: boolean
+        default: false
 
 jobs:
   stages:
@@ -51,3 +55,16 @@ jobs:
         run: ./stages/stage02_fetch_deps.sh
       - name: Stage 5 - FEX for Android probe
         run: ./stages/stage05_fex_android_probe.sh
+
+  box64_probe:
+    if: ${{ inputs.probe_box64 }}
+    needs: stages
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ninja-build cmake
+      - name: Stage 2 - fetch sources
+        run: ./stages/stage02_fetch_deps.sh
+      - name: Stage 6 - Box64 for Android probe
+        run: ./stages/stage06_box64_android_probe.sh

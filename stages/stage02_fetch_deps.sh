@@ -6,6 +6,8 @@ cd "$(dirname "$0")/.."
 
 FEX_REPO="https://github.com/FEX-Emu/FEX.git"
 FEX_REF="${FEX_REF:-main}"          # change to a release tag once we pick one
+BOX64_REPO="https://github.com/ptitSeb/box64.git"
+BOX64_REF="${BOX64_REF:-main}"       # change to a release tag once we pick one
 DXVK_REPO="https://github.com/doitsujin/dxvk.git"
 DXVK_REF="${DXVK_REF:-v2.6.2}"      # the Tekken 7 port used 2.6.2 on Adreno 810
 
@@ -22,4 +24,5 @@ fetch() { # name repo ref
 
 fetch FEX  "$FEX_REPO"  "$FEX_REF"
 fetch dxvk "$DXVK_REPO" "$DXVK_REF"
+fetch box64 "$BOX64_REPO" "$BOX64_REF"
 echo "STAGE 2 OK"
