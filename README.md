@@ -30,7 +30,7 @@ Windows function or a crash. Then we fix that.
 - [x] Stage script to fetch FEX and DXVK (not tested yet)
 - [x] Loader maps a Windows program, connects its imports to the layer and runs it (tested on a tiny test program)
 - [x] Launcher settings page (presets, render scale, FPS cap, frames queued, shader cache, CPU backend, driver) and game folder check (logic tested; Android screens not built yet)
-- [ ] Run FEX on the phone
+- [x] Run FEX on the phone (tested: x86-64 code ran correctly on a real phone)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 
