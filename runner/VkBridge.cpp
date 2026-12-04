@@ -51,7 +51,8 @@ std::string meta_library(const std::string& dir) {
 }
 // Android "hardware module" Vulkan driver interface (what Mesa's Turnip builds for Android export).
 void* hal_get_gipa(void* lib) {
-    void* mod = dlsym(lib, "HAL_MODULE_INFO_SYM");
+    void* mod = dlsym(lib, "HMI");   // Android names the hardware-module symbol "HMI"
+    if (!mod) mod = dlsym(lib, "HAL_MODULE_INFO_SYM");
     fprintf(stderr, "vk: HAL_MODULE_INFO_SYM = %p\n", mod);
     if (!mod) return nullptr;
     typedef int (*open_fn)(const void*, const char*, void**);
