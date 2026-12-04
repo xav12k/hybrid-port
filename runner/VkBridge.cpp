@@ -132,13 +132,10 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     uint32_t n = *(const uint32_t*)(ci + 48); const char* const* names = *(const char* const* const*)(ci + 56);
     std::vector<const char*> keep;
     for (uint32_t i = 0; i < n; i++) {
-        if (!strcmp(names[i], "VK_KHR_win32_surface")) continue;
+        if (!strcmp(names[i], "VK_KHR_win32_surface") || !strcmp(names[i], "VK_KHR_surface") || !strcmp(names[i], "VK_KHR_get_surface_capabilities2")) continue;   // faked above
         keep.push_back(names[i]);
     }
     // Android's loader needs VK_KHR_android_surface to make surfaces later; add it when the program wants any surface.
-    bool want_surface = false; for (auto* k : keep) if (!strcmp(k, "VK_KHR_surface")) want_surface = true;
-    static const char* kAndroidSurface = "VK_KHR_android_surface";
-    if (want_surface) keep.push_back(kAndroidSurface);
     *(uint32_t*)(copy + 48) = (uint32_t)keep.size();
     *(const char* const**)(copy + 56) = keep.data();
     auto fn = (PFN_createinst)g_gipa(nullptr, "vkCreateInstance");
@@ -159,8 +156,14 @@ WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* 
     std::vector<uint8_t> all((n + 1) * 260);
     r = fn(layer, &n, all.data()); if (r < 0) return r;
     if (g_trace) { std::string nm; for (uint32_t k = 0; k < n; k++) { nm += (const char*)(all.data() + k * 260); nm += " "; } fprintf(stderr, "vk: instance extensions: %s\n", nm.c_str()); }
-    if (!layer) {   // pretend the Windows surface extension exists (we translate it later)
-        memset(all.data() + n * 260, 0, 260); strcpy((char*)(all.data() + n * 260), "VK_KHR_win32_surface"); *(uint32_t*)(all.data() + n * 260 + 256) = 6; n++;
+    if (!layer) {   // the Android loader normally provides the surface extensions; fake them (we translate them later)
+        static const struct { const char* name; uint32_t ver; } fake[] = {{"VK_KHR_surface", 25}, {"VK_KHR_get_surface_capabilities2", 1}, {"VK_KHR_win32_surface", 6}};
+        all.resize((n + 4) * 260);
+        for (auto& f : fake) {
+            bool have = false; for (uint32_t k = 0; k < n; k++) if (!strcmp((const char*)(all.data() + k * 260), f.name)) have = true;
+            if (have) continue;
+            memset(all.data() + n * 260, 0, 260); strcpy((char*)(all.data() + n * 260), f.name); *(uint32_t*)(all.data() + n * 260 + 256) = f.ver; n++;
+        }
     }
     if (!props) { *count = n; return 0; }
     uint32_t c = *count < n ? *count : n; memcpy(props, all.data(), (size_t)c * 260); *count = c;
