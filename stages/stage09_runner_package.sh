@@ -58,6 +58,15 @@ if not pick:
 print("TURNIP: chosen", pick and pick["name"])
 if pick: open("build/turnip/driver.zip","wb").write(get(pick["browser_download_url"]))
 PY
+# Keep our own copy of the driver zip in a release of this repo (the other site rate-limits CI now and then).
+if [ -f build/turnip/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  (gh release view deps --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create deps --repo "$GITHUB_REPOSITORY" --prerelease --title "Cached dependencies" --notes "Cached copy of the Turnip driver used by the test package.") || true
+  gh release upload deps build/turnip/driver.zip --clobber --repo "$GITHUB_REPOSITORY" || true
+elif [ ! -f build/turnip/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  echo "TURNIP: using cached copy"
+  gh release download deps --pattern driver.zip --dir build/turnip --repo "$GITHUB_REPOSITORY" || true
+fi
+[ -f build/turnip/driver.zip ] || { echo "TURNIP: driver could not be fetched"; exit 1; }
 if [ -f build/turnip/driver.zip ]; then
   (cd build/turnip && unzip -qo driver.zip && ls -la && cat meta.json 2>/dev/null)
   cp build/turnip/meta.json "$OUT/turnip/" 2>/dev/null || true
