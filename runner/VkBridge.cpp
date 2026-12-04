@@ -40,6 +40,7 @@ std::mutex g_mu;
 std::unordered_map<std::string, void*> g_overrides;           // vk name -> guest stub of our own handler
 std::unordered_map<void*, void*> g_fwd;                       // host function -> guest stub
 bool g_warned_missing_lib = false;
+bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 
 // Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
 std::string meta_library(const std::string& dir) {
@@ -141,6 +142,8 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     *(uint32_t*)(copy + 48) = (uint32_t)keep.size();
     *(const char* const**)(copy + 56) = keep.data();
     auto fn = (PFN_createinst)g_gipa(nullptr, "vkCreateInstance");
+    if (!fn) { fprintf(stderr, "vk: driver gave NULL for vkCreateInstance\n"); return -9; }
+    if (g_trace) fprintf(stderr, "vk: calling vkCreateInstance with %u extensions\n", (unsigned)keep.size());
     int r = fn(copy, alloc, out);
     fprintf(stderr, "vk: vkCreateInstance -> %d\n", r);
     if (r == 0) diagnose(*(void**)out);
@@ -149,7 +152,10 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
 WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* count, uint8_t* props) {
     if (!open_host()) { *count = 0; return -9; }
     auto fn = (PFN_enumext)g_gipa(nullptr, "vkEnumerateInstanceExtensionProperties");
-    uint32_t n = 0; int r = fn(layer, &n, nullptr); if (r) return r;
+    if (!fn) { fprintf(stderr, "vk: driver gave NULL for vkEnumerateInstanceExtensionProperties\n"); return -9; }
+    uint32_t n = 0; int r = fn(layer, &n, nullptr);
+    if (g_trace) fprintf(stderr, "vk: EnumerateInstanceExtensionProperties(layer=%s) count=%u -> %d\n", layer ? layer : "(none)", n, r);
+    if (r) return r;
     std::vector<uint8_t> all((n + 1) * 260);
     r = fn(layer, &n, all.data()); if (r < 0) return r;
     if (!layer) {   // pretend the Windows surface extension exists (we translate it later)
@@ -175,7 +181,6 @@ void* override_stub(const char* name) {
     void* st = MakeStub(fn); g_overrides[name] = st; return st;
 }
 const char* name_keep(const char* n) { static std::vector<std::string*> keep; keep.push_back(new std::string(n)); return keep.back()->c_str(); }
-bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 void* forward_stub(void* host_fn, const char* name) {
     if (!host_fn) return nullptr;
     auto it = g_fwd.find(host_fn); if (it != g_fwd.end()) return it->second;
@@ -185,6 +190,7 @@ void* forward_stub(void* host_fn, const char* name) {
 }
 WL_API void* vk_GetInstanceProcAddr(void* inst, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
+    if (g_trace) fprintf(stderr, "vk: guest asks GetInstanceProcAddr(%s)\n", name);
     if (void* o = override_stub(name)) return o;
     if (!open_host()) return nullptr;
     void* h = g_gipa(inst, name);
