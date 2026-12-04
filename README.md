@@ -48,6 +48,10 @@ Windows function or a crash. Then we fix that.
 
 `tools/dump_imports.py game.exe` lists every Windows function a program needs.
 
+## Thanks
+
+See `THIRD_PARTY_NOTICES.md`. Thanks to K1rAQu (CyPort-Android) for the driver-loading and upscaler ideas.
+
 ## Important
 
 - You need your own legally bought copy of WWE 2K19. Files from cracked or modified copies are not supported.
