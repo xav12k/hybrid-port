@@ -66,7 +66,10 @@ static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
   switch (g_kinds[N]) {
   case 1: {
     float r = ((WL_API float (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double))fn)(a, b, c, d, sp[5], sp[6], sp[7], x[0], x[1], x[2], x[3]);
-    uint64_t bits = 0; memcpy(&bits, &r, 4); XmmLow(Frame, 0)[0] = bits; return g[FEXCore::X86State::REG_RAX];
+    uint64_t bits = 0; memcpy(&bits, &r, 4);
+    static int shown = 0;
+    if (shown++ < 4) { uint64_t x0, x1; memcpy(&x0, &x[0], 8); memcpy(&x1, &x[1], 8); fprintf(stderr, "== fpcall: xmm0=0x%llx xmm1=0x%llx avx_layout=%d result=0x%llx\n", (unsigned long long)x0, (unsigned long long)x1, (int)g_avx, (unsigned long long)bits); }
+    XmmLow(Frame, 0)[0] = bits; return g[FEXCore::X86State::REG_RAX];
   }
   case 2: {
     double r = ((WL_API double (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, double, double, double, double))fn)(a, b, c, d, sp[5], sp[6], sp[7], x[0], x[1], x[2], x[3]);
