@@ -54,7 +54,7 @@ if [ -f build/turnip/driver.zip ]; then
   (cd build/turnip && unzip -qo driver.zip && ls -la && cat meta.json 2>/dev/null)
   cp build/turnip/meta.json "$OUT/turnip/" 2>/dev/null || true
   cp build/turnip/*.so "$OUT/turnip/" 2>/dev/null || true
-  for so in build/turnip/*.so; do echo "TURNIP: needs:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$so" | grep NEEDED; done
+  for so in build/turnip/*.so; do echo "TURNIP: symbols:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --defined-only "$so" | grep -E " [TDBR] " | grep -iE "vk_|vkGet|vkCreateInst|HAL|hw_|icd|tu_|android" | head -40; echo "TURNIP: needs:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$so" | grep NEEDED; done
 fi
 cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hybrid_test.dll "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'

@@ -52,13 +52,16 @@ std::string meta_library(const std::string& dir) {
 // Android "hardware module" Vulkan driver interface (what Mesa's Turnip builds for Android export).
 void* hal_get_gipa(void* lib) {
     void* mod = dlsym(lib, "HAL_MODULE_INFO_SYM");
+    fprintf(stderr, "vk: HAL_MODULE_INFO_SYM = %p\n", mod);
     if (!mod) return nullptr;
     typedef int (*open_fn)(const void*, const char*, void**);
     void* methods = *(void**)((uint8_t*)mod + 32);                 // hw_module_t.methods
     if (!methods) return nullptr;
     open_fn open = *(open_fn*)methods;
     void* dev = nullptr;
-    if (open(mod, "vk0", &dev) != 0 || !dev) return nullptr;
+    int orc = open(mod, "vk0", &dev);
+    fprintf(stderr, "vk: HAL open -> %d, device %p\n", orc, dev);
+    if (orc != 0 || !dev) return nullptr;
     return *(void**)((uint8_t*)dev + 136);                         // hwvulkan_device_t.GetInstanceProcAddr (after hw_device_t, 64-bit layout)
 }
 bool open_host() {
