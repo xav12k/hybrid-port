@@ -40,6 +40,7 @@ std::mutex g_mu;
 std::unordered_map<std::string, void*> g_overrides;           // vk name -> guest stub of our own handler
 std::unordered_map<void*, void*> g_fwd;                       // host function -> guest stub
 bool g_warned_missing_lib = false;
+void* g_inst = nullptr;
 bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 
 // Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
@@ -143,7 +144,7 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     if (g_trace) fprintf(stderr, "vk: calling vkCreateInstance with %u extensions\n", (unsigned)keep.size());
     int r = fn(copy, alloc, out);
     fprintf(stderr, "vk: vkCreateInstance -> %d\n", r);
-    if (r == 0) diagnose(*(void**)out);
+    if (r == 0) { g_inst = *(void**)out; diagnose(g_inst); }
     return r;
 }
 WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* count, uint8_t* props) {
@@ -169,6 +170,42 @@ WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* 
     uint32_t c = *count < n ? *count : n; memcpy(props, all.data(), (size_t)c * 260); *count = c;
     return c < n ? 5 /*VK_INCOMPLETE*/ : 0;
 }
+WL_API int vk_EnumerateDeviceExtensionProperties(void* pd, const char* layer, uint32_t* count, uint8_t* props) {
+    typedef int (*PFN)(void*, const char*, uint32_t*, uint8_t*);
+    auto fn = (PFN)g_gipa(g_inst, "vkEnumerateDeviceExtensionProperties");
+    if (!fn) return -9;
+    uint32_t n = 0; int r = fn(pd, layer, &n, nullptr); if (r) return r;
+    std::vector<uint8_t> all((n + 4) * 260);
+    r = fn(pd, layer, &n, all.data()); if (r < 0) return r;
+    if (!layer) {   // Android's loader provides the swapchain extension; fake it (presenting is connected later)
+        static const struct { const char* name; uint32_t ver; } fake[] = {{"VK_KHR_swapchain", 70}, {"VK_KHR_swapchain_mutable_format", 1}};
+        for (auto& f : fake) {
+            bool have = false; for (uint32_t k = 0; k < n; k++) if (!strcmp((const char*)(all.data() + k * 260), f.name)) have = true;
+            if (have) continue;
+            memset(all.data() + n * 260, 0, 260); strcpy((char*)(all.data() + n * 260), f.name); *(uint32_t*)(all.data() + n * 260 + 256) = f.ver; n++;
+        }
+    }
+    if (!props) { *count = n; return 0; }
+    uint32_t c = *count < n ? *count : n; memcpy(props, all.data(), (size_t)c * 260); *count = c;
+    return c < n ? 5 : 0;
+}
+WL_API int vk_CreateDevice(void* pd, const uint8_t* ci, const void* alloc, void* out) {
+    typedef int (*PFN)(void*, const uint8_t*, const void*, void*);
+    auto fn = (PFN)g_gipa(g_inst, "vkCreateDevice");
+    if (!fn) return -9;
+    uint8_t copy[72]; memcpy(copy, ci, 72);
+    uint32_t n = *(const uint32_t*)(ci + 48); const char* const* names = *(const char* const* const*)(ci + 56);
+    std::vector<const char*> keep;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!strcmp(names[i], "VK_KHR_swapchain") || !strcmp(names[i], "VK_KHR_swapchain_mutable_format")) continue;   // faked above
+        keep.push_back(names[i]);
+    }
+    *(uint32_t*)(copy + 48) = (uint32_t)keep.size();
+    *(const char* const**)(copy + 56) = keep.data();
+    int r = fn(pd, copy, alloc, out);
+    fprintf(stderr, "vk: vkCreateDevice (%u extensions) -> %d\n", (unsigned)keep.size(), r);
+    return r;
+}
 WL_API int vk_CreateWin32SurfaceKHR(void*, const void*, const void*, void*) { fprintf(stderr, "vk: vkCreateWin32SurfaceKHR is not connected to Android yet\n"); return -3; }
 WL_API uint32_t vk_GetPhysicalDeviceWin32PresentationSupportKHR(void*, uint32_t) { return 1; }
 
@@ -179,6 +216,8 @@ void* override_stub(const char* name) {
     else if (!strcmp(name, "vkGetDeviceProcAddr")) fn = (void*)&vk_GetDeviceProcAddr;
     else if (!strcmp(name, "vkCreateInstance")) fn = (void*)&vk_CreateInstance;
     else if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) fn = (void*)&vk_EnumerateInstanceExtensionProperties;
+    else if (!strcmp(name, "vkEnumerateDeviceExtensionProperties")) fn = (void*)&vk_EnumerateDeviceExtensionProperties;
+    else if (!strcmp(name, "vkCreateDevice")) fn = (void*)&vk_CreateDevice;
     else if (!strcmp(name, "vkCreateWin32SurfaceKHR")) fn = (void*)&vk_CreateWin32SurfaceKHR;
     else if (!strcmp(name, "vkGetPhysicalDeviceWin32PresentationSupportKHR")) fn = (void*)&vk_GetPhysicalDeviceWin32PresentationSupportKHR;
     if (!fn) return nullptr;
@@ -206,7 +245,7 @@ WL_API void* vk_GetDeviceProcAddr(void* dev, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
     if (void* o = override_stub(name)) return o;
     if (!open_host()) return nullptr;
-    if (!g_gdpa) g_gdpa = (PFN_gipa)g_gipa(nullptr, "vkGetDeviceProcAddr");   // device functions come from vkGetDeviceProcAddr
+    if (!g_gdpa) { g_gdpa = (PFN_gipa)g_gipa(g_inst, "vkGetDeviceProcAddr"); if (!g_gdpa) g_gdpa = (PFN_gipa)g_gipa(nullptr, "vkGetDeviceProcAddr"); }
     void* h = g_gdpa ? g_gdpa(dev, name) : nullptr;
     return forward_stub(h, name);
 }
