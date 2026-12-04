@@ -1,0 +1,117 @@
+diff --git a/FEXCore/Source/Utils/AllocatorHooks.cpp b/FEXCore/Source/Utils/AllocatorHooks.cpp
+index 63f84a8..ce8cff7 100644
+--- a/FEXCore/Source/Utils/AllocatorHooks.cpp
++++ b/FEXCore/Source/Utils/AllocatorHooks.cpp
+@@ -230,7 +230,11 @@ void* memalign(size_t align, size_t s) {
+   return ::memalign(align, s);
+ }
+ void* valloc(size_t size) {
++#ifdef __ANDROID__
++  return ::memalign(getpagesize(), size);
++#else
+   return ::valloc(size);
++#endif
+ }
+ int posix_memalign(void** r, size_t a, size_t s) {
+   return ::posix_memalign(r, a, s);
+diff --git a/FEXCore/Source/Utils/FileUtils.cpp b/FEXCore/Source/Utils/FileUtils.cpp
+index d3e62ca..f7935fa 100644
+--- a/FEXCore/Source/Utils/FileUtils.cpp
++++ b/FEXCore/Source/Utils/FileUtils.cpp
+@@ -14,6 +14,13 @@
+ #include <winnt.h>
+ #include <winternl.h>
+ #include <ntstatus.h>
++#ifdef __ANDROID__
++#include <sys/syscall.h>
++// Android has no getdents64 wrapper, call the system call directly
++static inline ssize_t getdents64(int fd, void* buf, size_t size) {
++  return syscall(SYS_getdents64, fd, buf, size);
++}
++#endif
+ 
+ // FEX today doesn't have Windows include in FEXCore.
+ extern "C" NTSTATUS WINAPI NtQueryDirectoryFile(HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, PVOID, ULONG,
+diff --git a/FEXCore/include/FEXCore/fextl/functional.h b/FEXCore/include/FEXCore/fextl/functional.h
+index 8e8ed65..adfc196 100644
+--- a/FEXCore/include/FEXCore/fextl/functional.h
++++ b/FEXCore/include/FEXCore/fextl/functional.h
+@@ -52,9 +52,11 @@ public:
+ 
+       // Third, assign the result to std::function, ensuring it's indeed
+       // allocation-free by checking for nothrow-constructibility
++#ifndef __ANDROID__ // Android libc++ does not mark this noexcept, but a one-pointer lambda does not allocate there
+       static_assert(noexcept(internal = std::move(wrapped_lambda)), "This implementation of std::function "
+                                                                     "does not support implementing "
+                                                                     "fextl::move_only_function");
++#endif
+       internal = std::move(wrapped_lambda);
+ 
+       // Finally, if a destructor must be called, generate a pointer to its destructor
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/EmulatedFiles/EmulatedFiles.cpp b/Source/Tools/LinuxEmulation/LinuxSyscalls/EmulatedFiles/EmulatedFiles.cpp
+index 2095d4d..af32d8a 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/EmulatedFiles/EmulatedFiles.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/EmulatedFiles/EmulatedFiles.cpp
+@@ -32,6 +32,14 @@ $end_info$
+ #include <system_error>
+ #include <unistd.h>
+ #include <utility>
++#ifdef __ANDROID__
++#include <linux/memfd.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++static inline int memfd_create(const char* name, unsigned int flags) {
++  return syscall(SYS_memfd_create, name, flags);
++}
++#endif
+ 
+ namespace FEX::EmulatedFile {
+ /**
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/Seccomp/SeccompEmulator.cpp b/Source/Tools/LinuxEmulation/LinuxSyscalls/Seccomp/SeccompEmulator.cpp
+index a7dcd12..fb79a53 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/Seccomp/SeccompEmulator.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/Seccomp/SeccompEmulator.cpp
+@@ -24,6 +24,14 @@ $end_info$
+ #include <linux/filter.h>
+ #include <linux/seccomp.h>
+ #include <sys/prctl.h>
++#ifdef __ANDROID__
++#include <linux/memfd.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++static inline int memfd_create(const char* name, unsigned int flags) {
++  return syscall(SYS_memfd_create, name, flags);
++}
++#endif
+ 
+ // seccomp
+ //
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp b/Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp
+index 94bdd37..2e01e5a 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/SyscallsSMCTracking.cpp
+@@ -678,8 +678,8 @@ SyscallHandler::TrackMmap(FEXCore::Core::InternalThreadState* Thread, uint64_t a
+                 MinAddress = ProgramHeader.p_vaddr;
+                 MaxAddress = ProgramHeader.p_vaddr + ProgramHeader.p_memsz;
+               }
+-              MinAddress = std::min(MinAddress, ProgramHeader.p_vaddr);
+-              MaxAddress = std::max(MaxAddress, ProgramHeader.p_vaddr + ProgramHeader.p_memsz);
++              MinAddress = std::min<uint64_t>(MinAddress, ProgramHeader.p_vaddr);
++              MaxAddress = std::max<uint64_t>(MaxAddress, ProgramHeader.p_vaddr + ProgramHeader.p_memsz);
+             }
+           }
+           if (MaxAddress > MinAddress) {
+diff --git a/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp b/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp
+index 50a9bae..f110d25 100644
+--- a/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp
++++ b/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp
+@@ -25,6 +25,9 @@
+ #include <sys/mman.h>
+ #include <sys/time.h>
+ #include <unistd.h>
++#ifndef ELF32_ST_VISIBILITY
++#define ELF32_ST_VISIBILITY(o) ((o) & 0x3)
++#endif
+ 
+ namespace FEX::VDSO {
+ static VDSOEntrypoints VDSOPointers {};

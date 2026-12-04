@@ -27,10 +27,11 @@ cmake -S third_party/FEX -B build/fex-android -G Ninja \
 rc=$?
 echo "PROBE: configure exit code $rc"
 if [ $rc -ne 0 ]; then echo "---- last 40 lines of configure ----"; tail -40 build/probe/configure.log; exit 0; fi
-cmake --build build/fex-android --target FEXCore -j"$(nproc)" > build/probe/build.log 2>&1
+ninja -C build/fex-android -t targets all 2>/dev/null | grep -E "^(FEXCore|FEXCore_Base|Common|LinuxEmulation|FEXInterpreter|TestHarnessRunner)[A-Za-z_]*:" | head -20
+cmake --build build/fex-android --target FEXInterpreter -j"$(nproc)" -- -k 0 > build/probe/build.log 2>&1
 rc=$?
 echo "PROBE: build exit code $rc"
-if [ $rc -ne 0 ]; then echo "---- first errors ----"; grep -n -m 15 -E "error|Error" build/probe/build.log; echo "---- last 25 lines ----"; tail -25 build/probe/build.log; fi
+if [ $rc -ne 0 ]; then echo "---- first errors ----"; grep -c "error:" build/probe/build.log; grep -n -m 15 -E "error:|Error " build/probe/build.log; echo "---- last 25 lines ----"; tail -25 build/probe/build.log; fi
 
 if [ "${FEX_FULL:-0}" = "1" ]; then
   echo "PROBE: trying the whole FEX tree (keep going after errors)"
