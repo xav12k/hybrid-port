@@ -68,3 +68,10 @@ jobs:
         run: ./stages/stage02_fetch_deps.sh
       - name: Stage 6 - Box64 for Android probe
         run: ./stages/stage06_box64_android_probe.sh
+      - name: Stage 7 - phone test package
+        run: ./stages/stage07_box64_package.sh
+      - name: Upload test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: box64-test
+          path: build/pkg/box64-test.zip
