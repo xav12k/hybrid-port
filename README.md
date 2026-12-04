@@ -33,6 +33,7 @@ Windows function or a crash. Then we fix that.
 - [x] Run FEX on the phone (tested: x86-64 code ran correctly on a real phone)
 - [x] Own runner on FEX: a Windows program runs on the phone through FEX + our Windows layer (tested)
 - [x] Windows layer basics on the phone: files, memory, heap, TLS, locks, console (tested)
+- [x] Threads, events, waits, text conversion, GetProcAddress on the phone (tested)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 
