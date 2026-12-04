@@ -55,6 +55,37 @@ bool open_host() {
 WL_API void* vk_GetInstanceProcAddr(void* inst, const char* name);
 WL_API void* vk_GetDeviceProcAddr(void* dev, const char* name);
 
+
+// Prints what the phone's GPU driver offers, so we can see why DXVK may reject it.
+void diagnose(void* inst) {
+    typedef int (*PFN_enumpd)(void*, uint32_t*, void**);
+    typedef void (*PFN_getprops)(void*, uint8_t*);
+    typedef void (*PFN_getfeat)(void*, uint32_t*);
+    typedef int (*PFN_enumdext)(void*, const char*, uint32_t*, uint8_t*);
+    auto enumpd = (PFN_enumpd)g_gipa(inst, "vkEnumeratePhysicalDevices");
+    auto getprops = (PFN_getprops)g_gipa(inst, "vkGetPhysicalDeviceProperties");
+    auto getfeat = (PFN_getfeat)g_gipa(inst, "vkGetPhysicalDeviceFeatures");
+    auto enumdext = (PFN_enumdext)g_gipa(inst, "vkEnumerateDeviceExtensionProperties");
+    if (!enumpd || !getprops || !getfeat || !enumdext) { fprintf(stderr, "vk: diag: functions missing\n"); return; }
+    uint32_t n = 0; int r = enumpd(inst, &n, nullptr);
+    fprintf(stderr, "vk: GPUs found: %u (result %d)\n", n, r);
+    std::vector<void*> pds(n ? n : 1); if (n) enumpd(inst, &n, pds.data());
+    static const char* fnames[] = {"robustBufferAccess","fullDrawIndexUint32","imageCubeArray","independentBlend","geometryShader","tessellationShader","sampleRateShading","dualSrcBlend","logicOp","multiDrawIndirect","drawIndirectFirstInstance","depthClamp","depthBiasClamp","fillModeNonSolid","depthBounds","wideLines","largePoints","alphaToOne","multiViewport","samplerAnisotropy","textureCompressionETC2","textureCompressionASTC_LDR","textureCompressionBC","occlusionQueryPrecise","pipelineStatisticsQuery","vertexPipelineStoresAndAtomics","fragmentStoresAndAtomics","shaderTessellationAndGeometryPointSize","shaderImageGatherExtended","shaderStorageImageExtendedFormats","shaderStorageImageMultisample","shaderStorageImageReadWithoutFormat","shaderStorageImageWriteWithoutFormat","shaderUniformBufferArrayDynamicIndexing","shaderSampledImageArrayDynamicIndexing","shaderStorageBufferArrayDynamicIndexing","shaderStorageImageArrayDynamicIndexing","shaderClipDistance","shaderCullDistance","shaderFloat64","shaderInt64","shaderInt16"};
+    for (uint32_t i = 0; i < n; i++) {
+        uint8_t props[1024] = {0}; getprops(pds[i], props);
+        uint32_t api = *(uint32_t*)props;
+        fprintf(stderr, "vk: GPU %u: %s  (Vulkan %u.%u.%u, vendor 0x%x, driver 0x%x)\n", i, (const char*)(props + 20), api >> 22, (api >> 12) & 0x3ff, api & 0xfff, *(uint32_t*)(props + 8), *(uint32_t*)(props + 4));
+        uint32_t feat[64] = {0}; getfeat(pds[i], feat);
+        std::string missing;
+        for (size_t k = 0; k < sizeof fnames / sizeof *fnames; k++) if (!feat[k]) { missing += fnames[k]; missing += " "; }
+        fprintf(stderr, "vk: features the GPU does NOT report: %s\n", missing.c_str());
+        uint32_t ne = 0; enumdext(pds[i], nullptr, &ne, nullptr);
+        std::vector<uint8_t> ex((size_t)ne * 260 + 260); enumdext(pds[i], nullptr, &ne, ex.data());
+        std::string names; for (uint32_t k = 0; k < ne; k++) { names += (const char*)(ex.data() + k * 260); names += " "; }
+        fprintf(stderr, "vk: %u device extensions: %s\n", ne, names.c_str());
+    }
+}
+
 WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     if (!open_host()) return -9;   // VK_ERROR_INCOMPATIBLE_DRIVER
     // Copy the create info and remove extensions that only exist on Windows.
@@ -74,6 +105,7 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     auto fn = (PFN_createinst)g_gipa(nullptr, "vkCreateInstance");
     int r = fn(copy, alloc, out);
     fprintf(stderr, "vk: vkCreateInstance -> %d\n", r);
+    if (r == 0) diagnose(*(void**)out);
     return r;
 }
 WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* count, uint8_t* props) {
