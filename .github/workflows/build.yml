@@ -55,6 +55,13 @@ jobs:
         run: ./stages/stage02_fetch_deps.sh
       - name: Stage 5 - FEX for Android probe
         run: ./stages/stage05_fex_android_probe.sh
+      - name: Stage 8 - FEX phone test package
+        run: ./stages/stage08_fex_package.sh
+      - name: Upload FEX test package
+        uses: actions/upload-artifact@v4
+        with:
+          name: fex-test
+          path: build/pkg/fex-test/
 
   box64_probe:
     if: ${{ inputs.probe_box64 }}
