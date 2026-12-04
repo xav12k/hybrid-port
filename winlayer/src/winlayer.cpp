@@ -6,19 +6,25 @@
 #include <cstring>
 #include <mutex>
 
+#if defined(__x86_64__)
+#define WL_API __attribute__((ms_abi))   // Windows programs call with the Windows convention
+#else
+#define WL_API
+#endif
+
 namespace {
 
 // ---- Stage 1 functions: time and simple info (easy, no Android calls) ----
-uint64_t wl_GetTickCount64() {
+WL_API uint64_t wl_GetTickCount64() {
     timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000ull + ts.tv_nsec / 1000000ull;
 }
-int wl_QueryPerformanceCounter(int64_t* out) {
+WL_API int wl_QueryPerformanceCounter(int64_t* out) {
     timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
     *out = (int64_t)ts.tv_sec * 1000000000ll + ts.tv_nsec;
     return 1;
 }
-int wl_QueryPerformanceFrequency(int64_t* out) { *out = 1000000000ll; return 1; }
+WL_API int wl_QueryPerformanceFrequency(int64_t* out) { *out = 1000000000ll; return 1; }
 
 std::unordered_map<std::string, void*>& table() {
     static std::unordered_map<std::string, void*> t = {

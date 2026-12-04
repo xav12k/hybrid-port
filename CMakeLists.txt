@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.16)
+project(hybrid CXX)
+set(CMAKE_CXX_STANDARD 17)
+add_subdirectory(winlayer)
+add_executable(loader loader/loader.cpp)
+target_link_libraries(loader winlayer)

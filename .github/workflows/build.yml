@@ -17,6 +17,10 @@ jobs:
         run: ./stages/stage01_winlayer.sh
       - name: Stage 2 - fetch FEX and DXVK
         run: ./stages/stage02_fetch_deps.sh
+      - name: Install clang and lld
+        run: sudo apt-get update && sudo apt-get install -y clang lld
+      - name: Stage 3 - loader and test program
+        run: ./stages/stage03_loader.sh
 
   apk:
     if: ${{ inputs.build_apk }}

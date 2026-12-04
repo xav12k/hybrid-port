@@ -1,7 +1,12 @@
 #include "winlayer.h"
 #include <cstdio>
 #include <cstdint>
-typedef uint64_t (*TickFn)();
+#if defined(__x86_64__)
+#define WL_API __attribute__((ms_abi))
+#else
+#define WL_API
+#endif
+typedef WL_API uint64_t (*TickFn)();
 int main() {
     auto f = (TickFn)wl_resolve("KERNEL32.dll", "GetTickCount64");
     if (!f) { puts("FAIL: GetTickCount64 missing"); return 1; }

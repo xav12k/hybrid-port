@@ -28,7 +28,7 @@ Windows function or a crash. Then we fix that.
 - [x] Windows layer starts (time functions) and passes its test
 - [x] Launcher skeleton (folder picker, log export)
 - [x] Stage script to fetch FEX and DXVK (not tested yet)
-- [ ] Read the game's imports and connect them to the layer
+- [x] Loader maps a Windows program, connects its imports to the layer and runs it (tested on a tiny test program)
 - [ ] Run FEX on the phone
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
@@ -39,7 +39,8 @@ Windows function or a crash. Then we fix that.
 |-------|--------------|
 | 1 | Build the Windows layer and run its test (`stages/stage01_winlayer.sh`) |
 | 2 | Download FEX and DXVK sources (`stages/stage02_fetch_deps.sh`) |
-| 3+ | Loader, FEX, DXVK, SDL window, Start button |
+| 3 | Build the loader and run a tiny test program through it (`stages/stage03_loader.sh`) |
+| 4+ | FEX, DXVK, SDL window, Start button |
 
 ## Tools
 
