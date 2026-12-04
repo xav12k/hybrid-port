@@ -47,6 +47,8 @@ static size_t g_used = 16;
 static uint8_t* g_peb = nullptr;
 static std::mutex g_stub_mu;
 static std::vector<void*> g_calls;       // stub number -> function in our Windows layer
+static std::vector<const char*> g_names;    // stub number -> Vulkan function name (for tracing)
+static bool g_vktrace = getenv("HYBRID_VK_TRACE") != nullptr;
 static std::vector<const char*> g_sigs;     // stub number -> parameter signature (generic Vulkan forwarders)
 static std::vector<uint8_t> g_kinds;       // stub number -> 0 integer result, 1 float result, 2 double result
 static bool g_avx = false;
@@ -75,11 +77,13 @@ static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
       else     { if (ni < 8) ints[ni++] = v; else if (no < 10) over[no++] = v; }
     }
     double dd[8]; for (int i = 0; i < 8; i++) memcpy(&dd[i], &fl[i], 8);
-    return ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
+    uint64_t res = ((uint64_t (*)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t,
                           double, double, double, double, double, double, double, double,
                           uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, uint64_t))fn)(
         ints[0], ints[1], ints[2], ints[3], ints[4], ints[5], ints[6], ints[7], dd[0], dd[1], dd[2], dd[3], dd[4], dd[5], dd[6], dd[7],
         over[0], over[1], over[2], over[3], over[4], over[5], over[6], over[7], over[8], over[9]);
+    if (g_vktrace) fprintf(stderr, "vk> %s -> %d\n", g_names[N] ? g_names[N] : "?", (int)(int32_t)res);
+    return res;
   }
   switch (g_kinds[N]) {
   case 1: {
@@ -123,7 +127,7 @@ static uint8_t* PeMap(uint64_t wanted, size_t size) { return GuestMap(wanted, si
 void* MakeStub(void* fn) {
   std::lock_guard<std::mutex> lk(g_stub_mu);
   if (g_used + 16 > 0x10000) return nullptr;
-  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back((uint8_t)wl_fp_kind(fn)); g_sigs.push_back(nullptr);
+  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back((uint8_t)wl_fp_kind(fn)); g_sigs.push_back(nullptr); g_names.push_back(nullptr);
   uint32_t num = 0x10000 + n;
   uint8_t* s = g_stubs + g_used; g_used += 16;
   const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
@@ -132,10 +136,10 @@ void* MakeStub(void* fn) {
 }
 
 // Generic forwarder to a host function: 'sig' has one letter per parameter ('i' integer/pointer, 'f' float/double).
-void* MakeVkStub(void* fn, const char* sig) {
+void* MakeVkStub(void* fn, const char* sig, const char* name) {
   std::lock_guard<std::mutex> lk(g_stub_mu);
   if (g_used + 16 > 0x10000) return nullptr;
-  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back(3); g_sigs.push_back(sig);
+  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back(3); g_sigs.push_back(sig); g_names.push_back(name);
   uint32_t num = 0x10000 + n;
   uint8_t* s = g_stubs + g_used; g_used += 16;
   const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
@@ -228,7 +232,7 @@ int main(int argc, char** argv, char** const envp) {
   memset(g_peb, 0, 0x1000);
   g_stubs[0] = 0xF4;  // hlt: where guest threads return to
   g_avx = HostFeatures.SupportsSVE256();   // the wide (avx) register layout is only used when SVE256 emulates AVX
-  g_calls.reserve(4000); g_kinds.reserve(4000); g_sigs.reserve(4000);   // never reallocate while other guest threads read it
+  g_calls.reserve(4000); g_kinds.reserve(4000); g_sigs.reserve(4000); g_names.reserve(4000);   // never reallocate while other guest threads read it
   wl_set_stub_maker(MakeStub);
   wl_set_thread_spawner(SpawnThread);
 

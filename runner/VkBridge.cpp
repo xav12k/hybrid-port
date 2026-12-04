@@ -19,7 +19,7 @@
 #endif
 
 void* MakeStub(void* fn);                         // from HybridRunner.cpp
-void* MakeVkStub(void* fn, const char* sig);      // generic forwarder with a per-parameter signature
+void* MakeVkStub(void* fn, const char* sig, const char* name);      // generic forwarder with a per-parameter signature
 
 namespace {
 struct SigEntry { const char* name; const char* sig; };
@@ -174,18 +174,23 @@ void* override_stub(const char* name) {
     if (!fn) return nullptr;
     void* st = MakeStub(fn); g_overrides[name] = st; return st;
 }
+const char* name_keep(const char* n) { static std::vector<std::string*> keep; keep.push_back(new std::string(n)); return keep.back()->c_str(); }
+bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 void* forward_stub(void* host_fn, const char* name) {
     if (!host_fn) return nullptr;
     auto it = g_fwd.find(host_fn); if (it != g_fwd.end()) return it->second;
     auto s = sigs().find(name);
     if (s == sigs().end()) { fprintf(stderr, "vk: no signature for %s (skipped)\n", name); return nullptr; }
-    void* st = MakeVkStub(host_fn, s->second); g_fwd[host_fn] = st; return st;
+    void* st = MakeVkStub(host_fn, s->second, name_keep(name)); g_fwd[host_fn] = st; return st;
 }
 WL_API void* vk_GetInstanceProcAddr(void* inst, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
     if (void* o = override_stub(name)) return o;
     if (!open_host()) return nullptr;
-    return forward_stub(g_gipa(inst, name), name);
+    void* h = g_gipa(inst, name);
+    void* r = forward_stub(h, name);
+    if (g_trace || !h) fprintf(stderr, "vk: GetInstanceProcAddr(%s) -> %s\n", name, h ? "ok" : "NULL");
+    return r;
 }
 WL_API void* vk_GetDeviceProcAddr(void* dev, const char* name) {
     std::lock_guard<std::mutex> lk(g_mu);
