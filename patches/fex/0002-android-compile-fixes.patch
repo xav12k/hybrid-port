@@ -15,13 +15,13 @@ index 63f84a8..ce8cff7 100644
  int posix_memalign(void** r, size_t a, size_t s) {
    return ::posix_memalign(r, a, s);
 diff --git a/FEXCore/Source/Utils/FileUtils.cpp b/FEXCore/Source/Utils/FileUtils.cpp
-index d3e62ca..f7935fa 100644
+index d3e62ca..b22e27d 100644
 --- a/FEXCore/Source/Utils/FileUtils.cpp
 +++ b/FEXCore/Source/Utils/FileUtils.cpp
-@@ -14,6 +14,13 @@
- #include <winnt.h>
- #include <winternl.h>
- #include <ntstatus.h>
+@@ -9,6 +9,13 @@
+ #include <dirent.h>
+ #include <fcntl.h>
+ #include <unistd.h>
 +#ifdef __ANDROID__
 +#include <sys/syscall.h>
 +// Android has no getdents64 wrapper, call the system call directly
@@ -29,9 +29,9 @@ index d3e62ca..f7935fa 100644
 +  return syscall(SYS_getdents64, fd, buf, size);
 +}
 +#endif
- 
- // FEX today doesn't have Windows include in FEXCore.
- extern "C" NTSTATUS WINAPI NtQueryDirectoryFile(HANDLE, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, PVOID, ULONG,
+ #else
+ #include <windows.h>
+ #include <winnt.h>
 diff --git a/FEXCore/include/FEXCore/fextl/functional.h b/FEXCore/include/FEXCore/fextl/functional.h
 index 8e8ed65..adfc196 100644
 --- a/FEXCore/include/FEXCore/fextl/functional.h
@@ -101,6 +101,28 @@ index 94bdd37..2e01e5a 100644
              }
            }
            if (MaxAddress > MinAddress) {
+diff --git a/Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp b/Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp
+index 8e7d466..5c2e40e 100644
+--- a/Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp
++++ b/Source/Tools/LinuxEmulation/LinuxSyscalls/ThreadManager.cpp
+@@ -16,6 +16,17 @@
+ #include <sys/stat.h>
+ #include <fcntl.h>
+ #include <git_version.h>
++#ifdef __ANDROID__
++// Android has no shm_open/shm_unlink. The stats feature that uses them is optional, so report "not supported".
++#include <cerrno>
++static inline int shm_open(const char*, int, mode_t) {
++  errno = ENOSYS;
++  return -1;
++}
++static inline int shm_unlink(const char*) {
++  return 0;
++}
++#endif
+ 
+ namespace FEX::HLE {
+ 
 diff --git a/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp b/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp
 index 50a9bae..f110d25 100644
 --- a/Source/Tools/LinuxEmulation/VDSO_Emulation.cpp
