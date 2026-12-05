@@ -18,6 +18,6 @@ done
 # test package without the command-line runner and the hooks (they live in the app's library folder)
 rm -rf build/apkpkg && cp -r build/pkg/hybrid-test build/apkpkg && rm -rf build/apkpkg/hooks build/apkpkg/HybridRunner build/apkpkg/run.sh
 (cd build/apkpkg && python3 -c "import shutil;shutil.make_archive('../../app/src/main/assets/hybrid-test','zip','.')")
-gradle --no-daemon assembleDebug
+for i in 1 2 3 4; do gradle --no-daemon --refresh-dependencies assembleDebug && break; [ $i = 4 ] && exit 1; echo "gradle download failed, retrying in 90 s"; sleep 90; done
 APK=$(find app/build/outputs/apk/debug -name '*.apk' | head -1); [ -n "$APK" ] || { echo "no APK"; exit 1; }
 mkdir -p build/apk && cp "$APK" build/apk/hybrid-launcher.apk && ls -la build/apk
