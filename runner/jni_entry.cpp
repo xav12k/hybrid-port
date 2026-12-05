@@ -15,10 +15,42 @@
 #include <pthread.h>
 #include <stdio.h>
 
+// SIGSEGV/SIGBUS: FEX installs its own handler for guest faults. We wrap whatever handler is current (checked often), write a line when the fault
+// is inside a real library (a crash in the driver, DXVK host side ...), then pass it on.
+static struct sigaction g_prev_segv, g_prev_bus;
+static void fault_wrap(int sig, siginfo_t* si, void* uc) {
+  uintptr_t pc = 0;
+#if defined(__aarch64__)
+  pc = (uintptr_t)((ucontext_t*)uc)->uc_mcontext.pc;
+#endif
+  Dl_info di{};
+  if (dladdr((void*)pc, &di) && di.dli_fname) {
+    char b[400];
+    int n = snprintf(b, sizeof b, "\n!! FAULT: signal %d fault-addr %p pc %p (%s +0x%lx)\n", sig, si->si_addr, (void*)pc, di.dli_fname, (unsigned long)(pc - (uintptr_t)di.dli_fbase));
+    write(2, b, n);
+  }
+  struct sigaction& pv = sig == SIGSEGV ? g_prev_segv : g_prev_bus;
+  if ((pv.sa_flags & SA_SIGINFO) && pv.sa_sigaction) pv.sa_sigaction(sig, si, uc);
+  else if (pv.sa_handler != SIG_DFL && pv.sa_handler != SIG_IGN) pv.sa_handler(sig);
+  else { signal(sig, SIG_DFL); }   // nobody else wants it: let it crash normally
+}
+static void wrap_fault_handlers() {
+  for (int sig : {SIGSEGV, SIGBUS}) {
+    struct sigaction cur{};
+    sigaction(sig, nullptr, &cur);
+    if ((cur.sa_flags & SA_SIGINFO) && cur.sa_sigaction == fault_wrap) continue;
+    struct sigaction& pv = sig == SIGSEGV ? g_prev_segv : g_prev_bus;
+    pv = cur;
+    struct sigaction sa{}; sa.sa_sigaction = fault_wrap; sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_NODEFER;
+    sigemptyset(&sa.sa_mask);
+    sigaction(sig, &sa, nullptr);
+  }
+}
+
 // Watchdog: every 3 s writes one line per thread (name, state, current syscall) so a hang or a silent death can be told apart.
 static void* watchdog(void*) {
   for (int tick = 1;; tick++) {
-    sleep(3);
+    for (int i = 0; i < 15; i++) { wrap_fault_handlers(); usleep(200000); }
     fprintf(stderr, "[watch %ds]", tick * 3);
     if (DIR* d = opendir("/proc/self/task")) {
       while (dirent* e = readdir(d)) {
@@ -82,6 +114,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_shadowxavier_hybrid_NativeRunner_run(
   setenv("HYBRID_HOOK_DIR", d.c_str(), 1);
   setvbuf(stderr, nullptr, _IONBF, 0);
   install_crash_handlers();
+  wrap_fault_handlers();
   { pthread_t t; pthread_create(&t, nullptr, watchdog, nullptr); pthread_detach(t); }
   std::vector<char*> argv = {strdup("hybrid"), strdup(e.c_str()), nullptr};
   int rc = hybrid_main(2, argv.data(), environ);
