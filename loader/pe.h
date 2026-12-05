@@ -110,6 +110,10 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
     bool by_name = path.find('/') == std::string::npos && path.find('\\') == std::string::npos;
     if (by_name && !H.dll_dir.empty()) path = H.dll_dir + "/" + nameOrPath;
     FILE* f = fopen(path.c_str(), "rb");
+    if (!f && by_name) {   // our own files (DXVK, exception runtime) live in the runtime folder, not in the game folder
+        const char* rt = getenv("HYBRID_RT_DIR");
+        if (rt && *rt) f = fopen((std::string(rt) + "/" + nameOrPath).c_str(), "rb");
+    }
     if (!f) { err = "cannot open " + path; return nullptr; }
     std::vector<uint8_t> d; fseek(f, 0, SEEK_END); d.resize(ftell(f)); fseek(f, 0, SEEK_SET);
     if (fread(d.data(), 1, d.size(), f) != d.size()) { fclose(f); err = "read error"; return nullptr; }

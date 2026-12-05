@@ -49,10 +49,24 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t);
             startActivity(Intent.createChooser(i, "Share log"));
         });
+        android.widget.EditText gp = new android.widget.EditText(this); gp.setHint("Game folder path");
+        gp.setText(prefs.getString("gamepath", "/storage/emulated/0/WWE2K23"));
+        android.widget.EditText ge = new android.widget.EditText(this); ge.setHint("Game exe name");
+        ge.setText(prefs.getString("gameexe", "WWE2K23.exe"));
+        Button allFiles = new Button(this); allFiles.setText("1) Allow access to all files");
+        allFiles.setOnClickListener(v -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:" + getPackageName()))));
+        Button runGame = new Button(this); runGame.setText("2) Run the game exe (log only)");
+        runGame.setOnClickListener(v -> {
+            prefs.edit().putString("gamepath", gp.getText().toString().trim()).putString("gameexe", ge.getText().toString().trim()).apply();
+            startActivity(new Intent(this, RunActivity.class).putExtra("exe", ge.getText().toString().trim())
+                .putExtra("gamedir", gp.getText().toString().trim()));
+        });
+        root.addView(allFiles); root.addView(gp); root.addView(ge); root.addView(runGame);
         root.addView(t1); root.addView(t2); root.addView(t3); root.addView(t4); root.addView(lastLog);
         root.addView(status); root.addView(pick); root.addView(start); root.addView(settings); root.addView(logs);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
-        setContentView(root);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this); sv.addView(root); setContentView(sv);
         pick.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_FOLDER));
         start.setOnClickListener(v -> startGame());
         logs.setOnClickListener(v -> {

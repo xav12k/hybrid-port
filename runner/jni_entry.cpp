@@ -62,18 +62,22 @@ extern "C" void hybrid_set_window(void* w);
 extern char** environ;
 
 extern "C" JNIEXPORT jint JNICALL Java_com_shadowxavier_hybrid_NativeRunner_run(
-    JNIEnv* env, jclass, jstring jwork, jstring jexe, jstring jlog, jstring jlibdir, jobject surface) {
+    JNIEnv* env, jclass, jstring jwork, jstring jexe, jstring jlog, jstring jlibdir, jobject surface, jstring jgame) {
   const char* work = env->GetStringUTFChars(jwork, nullptr);
   const char* exe = env->GetStringUTFChars(jexe, nullptr);
   const char* log = env->GetStringUTFChars(jlog, nullptr);
   const char* libdir = env->GetStringUTFChars(jlibdir, nullptr);
-  std::string w = work, e = exe, l = log, d = libdir;
+  const char* game = jgame ? env->GetStringUTFChars(jgame, nullptr) : nullptr;
+  std::string w = work, e = exe, l = log, d = libdir, g = game ? game : "";
+  if (game) env->ReleaseStringUTFChars(jgame, game);
   env->ReleaseStringUTFChars(jwork, work); env->ReleaseStringUTFChars(jexe, exe); env->ReleaseStringUTFChars(jlog, log); env->ReleaseStringUTFChars(jlibdir, libdir);
 
   if (surface) hybrid_set_window(ANativeWindow_fromSurface(env, surface));   // kept for the whole run
   int fd = open(l.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);   // everything the program and the runner print goes to this file; the app shows it
   if (fd >= 0) { dup2(fd, 1); dup2(fd, 2); close(fd); }
-  if (chdir(w.c_str()) != 0) { fprintf(stderr, "cannot enter %s\n", w.c_str()); return 120; }
+  setenv("HYBRID_RT_DIR", w.c_str(), 1);
+  if (!g.empty()) e = g + "/" + e;     // the game runs from its own folder; our files stay in the work folder
+  if (chdir(g.empty() ? w.c_str() : g.c_str()) != 0) { fprintf(stderr, "cannot enter %s\n", w.c_str()); return 120; }
   setenv("HOME", w.c_str(), 1);
   setenv("HYBRID_HOOK_DIR", d.c_str(), 1);
   setvbuf(stderr, nullptr, _IONBF, 0);

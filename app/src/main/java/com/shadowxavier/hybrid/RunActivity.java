@@ -88,7 +88,7 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
             });
             poll.start();
             int rc = NativeRunner.run(dir.getAbsolutePath(), exe, logf.getAbsolutePath(),
-                getApplicationInfo().nativeLibraryDir, holder.s);
+                getApplicationInfo().nativeLibraryDir, holder.s, getIntent().getStringExtra("gamedir"));
             poll.interrupt();
             showNew(logf, 0, true);
             say("\n== exit code " + rc + " ==\n");

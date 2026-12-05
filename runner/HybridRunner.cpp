@@ -280,7 +280,7 @@ int main(int argc, char** argv, char** const envp) {
   host.dll_dir = slash == std::string::npos ? "." : exe.substr(0, slash);
   pe_install(&host);
   std::string err;
-  { std::string d = host.dll_dir + "/hybridrt.dll"; pe_rt_setup(d.c_str(), (void*)&HostRtLookup, (void*)&HostRtUnhandled); }
+  { std::string d = (getenv("HYBRID_RT_DIR") ? std::string(getenv("HYBRID_RT_DIR")) : host.dll_dir) + "/hybridrt.dll"; pe_rt_setup(d.c_str(), (void*)&HostRtLookup, (void*)&HostRtUnhandled); }
   auto img = pe_load(exe, err);
   if (!img) { fprintf(stderr, "runner: %s\n", err.c_str()); return 101; }
   *(uint64_t*)(g_peb + 0x10) = (uint64_t)(uintptr_t)img->base;

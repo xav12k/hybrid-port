@@ -46,7 +46,10 @@ bool g_loader_mode = false;   // true: we talk to a real Android Vulkan loader (
 bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 
 // Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
-std::string meta_library(const std::string& dir) {
+// Folder with our own files (DXVK, driver). In the app this is the work folder while the game runs from its own folder.
+static std::string rt_dir() { const char* e = getenv("HYBRID_RT_DIR"); if (e && *e) return e; char c[1024]; return getcwd(c, sizeof c) ? std::string(c) : std::string("."); }
+std::string meta_library(const std::string& dir0) {
+    std::string dir = rt_dir() + "/" + dir0;
     FILE* f = fopen((dir + "/meta.json").c_str(), "rb"); if (!f) return "";
     std::string t; char b[512]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f);
     size_t k = t.find("\"libraryName\""); if (k == std::string::npos) return "";
@@ -74,9 +77,8 @@ bool open_host() {
     // Preferred: Android's own Vulkan loader with our custom (Turnip) driver slipped in (libadrenotools). The loader then provides windows/swapchains.
     if (!getenv("HYBRID_NO_ADRENOTOOLS")) {
         std::string lib = meta_library("turnip");
-        char cwd[1024];
-        if (!lib.empty() && getcwd(cwd, sizeof cwd)) {
-            std::string base = cwd;
+        if (!lib.empty()) {
+            std::string base = rt_dir();
             void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (getenv("HYBRID_HOOK_DIR") ? std::string(getenv("HYBRID_HOOK_DIR")) + "/" : base + "/hooks/").c_str(), (base + "/turnip/").c_str(), lib.c_str(), nullptr, nullptr);
             void* gp = h ? dlsym(h, "vkGetInstanceProcAddr") : nullptr;
             if (gp) { g_lib = h; g_gipa = (PFN_gipa)gp; g_loader_mode = true; fprintf(stderr, "vk: using Android's Vulkan loader with custom driver %s (adrenotools)\n", lib.c_str()); return true; }
@@ -90,7 +92,7 @@ bool open_host() {
     for (auto& c : candidates) {
         bool custom = c.find('/') != std::string::npos;
         std::string path = c;
-        if (custom && c[0] != '/') { char cwd[1024]; if (getcwd(cwd, sizeof cwd)) path = std::string(cwd) + "/" + c; }
+        if (custom && c[0] != '/') path = rt_dir() + "/" + c;
         void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!lib) { fprintf(stderr, "vk: cannot open %s: %s\n", path.c_str(), dlerror()); continue; }
         void* gipa = dlsym(lib, "vk_icdGetInstanceProcAddr");
