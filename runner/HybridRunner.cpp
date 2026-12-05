@@ -213,6 +213,8 @@ int main(int argc, char** argv, char** const envp) {
   LogMan::Msg::InstallHandler(MsgHandler);
   if (argc < 2) { fprintf(stderr, "usage: %s program.exe\n", argv[0]); return 100; }
 
+  // FEX write-protects pages it has run code from; our own thread then crashes when it adds call stubs there. Programs here do not rewrite their own code after start.
+  setenv("FEX_SMCCHECKS", "none", 0);
   FEX::Config::InitializeConfigs(FEX::Config::PortableInformation {});
   FEXCore::Config::Initialize();
   FEXCore::Config::AddLayer(FEX::Config::CreateEnvironmentLayer(envp));
