@@ -1,4 +1,5 @@
 /* Direct3D 11 through DXVK: make a swapchain on the app's window and show changing colours for about 30 seconds. Exit 0 = good. */
+int _fltused = 1;
 typedef unsigned long long U64; typedef unsigned int U32; typedef void* H;
 __declspec(dllimport) H LoadLibraryA(const char*);
 __declspec(dllimport) void* GetProcAddress(H, const char*);
