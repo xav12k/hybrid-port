@@ -8,7 +8,7 @@ NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
 # Put our runner into the FEX source tree and register it.
 T=third_party/FEX/Source/Tools
 rm -rf $T/HybridRunner && mkdir -p $T/HybridRunner
-cp runner/CMakeLists.txt runner/HybridRunner.cpp runner/VkBridge.cpp loader/pe.h winlayer/src/winlayer.h winlayer/src/winlayer.cpp winlayer/src/wl_crt.cpp $T/HybridRunner/
+cp runner/jni_entry.cpp runner/CMakeLists.txt runner/HybridRunner.cpp runner/VkBridge.cpp loader/pe.h winlayer/src/winlayer.h winlayer/src/winlayer.cpp winlayer/src/wl_crt.cpp $T/HybridRunner/
 # libadrenotools (custom Adreno drivers through Android's own Vulkan loader)
 rm -rf build/libadrenotools && git clone --depth 1 --recurse-submodules https://github.com/bylaws/libadrenotools build/libadrenotools
 rm -rf $T/HybridRunner/adrenotools && cp -r build/libadrenotools $T/HybridRunner/adrenotools && rm -rf $T/HybridRunner/adrenotools/.git $T/HybridRunner/adrenotools/lib/linkernsbypass/.git
