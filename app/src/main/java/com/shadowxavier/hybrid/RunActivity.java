@@ -23,6 +23,12 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
+        final File crash = new File(getFilesDir(), "hybrid-test/crash.txt");
+        crash.getParentFile().mkdirs(); crash.delete();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try (PrintWriter w = new PrintWriter(new FileWriter(crash))) { e.printStackTrace(w); } catch (IOException ignored) {}
+            Process.killProcess(Process.myPid());
+        });
         exe = getIntent().getStringExtra("exe");
         if (exe == null) exe = "hello_d3d11_clear.exe";
         FrameLayout root = new FrameLayout(this);
