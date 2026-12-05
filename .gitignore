@@ -1,3 +1,4 @@
 build/
 third_party/*/
 hybrid_test.tmp
+tests/shaders.h
