@@ -14,3 +14,4 @@ When code from CyPort-Android is added, the original copyright and MIT license n
 with those files.
 
 | [Mesa Turnip](https://gitlab.freedesktop.org/mesa/mesa) (build packaged by [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers)) | Open-source Vulkan driver for Adreno GPUs, downloaded at build time | MIT |
+| [libadrenotools](https://github.com/bylaws/libadrenotools) + [liblinkernsbypass](https://github.com/bylaws/liblinkernsbypass) (Billy Laws) | Lets the phone Vulkan loader use a custom Adreno driver | BSD-2-Clause |

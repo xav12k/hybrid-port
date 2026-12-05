@@ -3,6 +3,7 @@
 // because the program and the runner share one address space. Only a few calls need our own handling:
 // Windows-only surface calls, and the instance extension list.
 #include <dlfcn.h>
+#include <adrenotools/driver.h>
 #include <unistd.h>
 #include <cstdio>
 #include <cstdint>
@@ -41,6 +42,7 @@ std::unordered_map<std::string, void*> g_overrides;           // vk name -> gues
 std::unordered_map<void*, void*> g_fwd;                       // host function -> guest stub
 bool g_warned_missing_lib = false;
 void* g_inst = nullptr;
+bool g_loader_mode = false;   // true: we talk to a real Android Vulkan loader (it provides the surface/swapchain extensions)
 bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 
 // Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
@@ -69,6 +71,18 @@ void* hal_get_gipa(void* lib) {
 }
 bool open_host() {
     if (g_gipa) return true;
+    // Preferred: Android's own Vulkan loader with our custom (Turnip) driver slipped in (libadrenotools). The loader then provides windows/swapchains.
+    if (!getenv("HYBRID_NO_ADRENOTOOLS")) {
+        std::string lib = meta_library("turnip");
+        char cwd[1024];
+        if (!lib.empty() && getcwd(cwd, sizeof cwd)) {
+            std::string base = cwd;
+            void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (base + "/hooks/").c_str(), (base + "/turnip/").c_str(), lib.c_str(), nullptr, nullptr);
+            void* gp = h ? dlsym(h, "vkGetInstanceProcAddr") : nullptr;
+            if (gp) { g_lib = h; g_gipa = (PFN_gipa)gp; g_loader_mode = true; fprintf(stderr, "vk: using Android's Vulkan loader with custom driver %s (adrenotools)\n", lib.c_str()); return true; }
+            fprintf(stderr, "vk: adrenotools could not open the loader (%s); trying the driver directly\n", h ? "no vkGetInstanceProcAddr" : "open failed");
+        }
+    }
     std::vector<std::string> candidates;
     if (const char* e = getenv("HYBRID_VK_DRIVER")) candidates.push_back(e);
     { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back("turnip/" + lib); }
@@ -80,7 +94,7 @@ bool open_host() {
         void* lib = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
         if (!lib) { fprintf(stderr, "vk: cannot open %s: %s\n", path.c_str(), dlerror()); continue; }
         void* gipa = dlsym(lib, "vk_icdGetInstanceProcAddr");
-        if (!gipa) gipa = dlsym(lib, "vkGetInstanceProcAddr");
+        if (!gipa) { gipa = dlsym(lib, "vkGetInstanceProcAddr"); if (gipa && !custom) g_loader_mode = true; }
         if (!gipa) gipa = hal_get_gipa(lib);
         if (!gipa) { fprintf(stderr, "vk: %s has no Vulkan entry point\n", path.c_str()); continue; }
         g_lib = lib; g_gipa = (PFN_gipa)gipa;
@@ -133,10 +147,16 @@ WL_API int vk_CreateInstance(const uint8_t* ci, const void* alloc, void* out) {
     uint32_t n = *(const uint32_t*)(ci + 48); const char* const* names = *(const char* const* const*)(ci + 56);
     std::vector<const char*> keep;
     for (uint32_t i = 0; i < n; i++) {
-        if (!strcmp(names[i], "VK_KHR_win32_surface") || !strcmp(names[i], "VK_KHR_surface") || !strcmp(names[i], "VK_KHR_get_surface_capabilities2")) continue;   // faked above
+        if (!strcmp(names[i], "VK_KHR_win32_surface")) continue;
+        if (!g_loader_mode && (!strcmp(names[i], "VK_KHR_surface") || !strcmp(names[i], "VK_KHR_get_surface_capabilities2"))) continue;   // faked for HAL drivers
         keep.push_back(names[i]);
     }
     // Android's loader needs VK_KHR_android_surface to make surfaces later; add it when the program wants any surface.
+    if (g_loader_mode) {   // the real loader knows the surface extensions; just swap the Windows one for the Android one
+        bool want_surface = false; for (auto* k : keep) if (!strcmp(k, "VK_KHR_surface")) want_surface = true;
+        static const char* kAndroidSurface = "VK_KHR_android_surface";
+        if (want_surface) keep.push_back(kAndroidSurface);
+    }
     *(uint32_t*)(copy + 48) = (uint32_t)keep.size();
     *(const char* const**)(copy + 56) = keep.data();
     auto fn = (PFN_createinst)g_gipa(nullptr, "vkCreateInstance");
@@ -161,6 +181,7 @@ WL_API int vk_EnumerateInstanceExtensionProperties(const char* layer, uint32_t* 
         static const struct { const char* name; uint32_t ver; } fake[] = {{"VK_KHR_surface", 25}, {"VK_KHR_get_surface_capabilities2", 1}, {"VK_KHR_win32_surface", 6}};
         all.resize((n + 4) * 260);
         for (auto& f : fake) {
+            if (g_loader_mode && strcmp(f.name, "VK_KHR_win32_surface")) continue;
             bool have = false; for (uint32_t k = 0; k < n; k++) if (!strcmp((const char*)(all.data() + k * 260), f.name)) have = true;
             if (have) continue;
             memset(all.data() + n * 260, 0, 260); strcpy((char*)(all.data() + n * 260), f.name); *(uint32_t*)(all.data() + n * 260 + 256) = f.ver; n++;
@@ -177,7 +198,7 @@ WL_API int vk_EnumerateDeviceExtensionProperties(void* pd, const char* layer, ui
     uint32_t n = 0; int r = fn(pd, layer, &n, nullptr); if (r) return r;
     std::vector<uint8_t> all((n + 4) * 260);
     r = fn(pd, layer, &n, all.data()); if (r < 0) return r;
-    if (!layer) {   // Android's loader provides the swapchain extension; fake it (presenting is connected later)
+    if (!layer && !g_loader_mode) {   // HAL drivers lack the swapchain extension; fake it (the Android loader provides it normally)
         static const struct { const char* name; uint32_t ver; } fake[] = {{"VK_KHR_swapchain", 70}, {"VK_KHR_swapchain_mutable_format", 1}};
         for (auto& f : fake) {
             bool have = false; for (uint32_t k = 0; k < n; k++) if (!strcmp((const char*)(all.data() + k * 260), f.name)) have = true;
@@ -197,7 +218,7 @@ WL_API int vk_CreateDevice(void* pd, const uint8_t* ci, const void* alloc, void*
     uint32_t n = *(const uint32_t*)(ci + 48); const char* const* names = *(const char* const* const*)(ci + 56);
     std::vector<const char*> keep;
     for (uint32_t i = 0; i < n; i++) {
-        if (!strcmp(names[i], "VK_KHR_swapchain") || !strcmp(names[i], "VK_KHR_swapchain_mutable_format")) continue;   // faked above
+        if (!g_loader_mode && (!strcmp(names[i], "VK_KHR_swapchain") || !strcmp(names[i], "VK_KHR_swapchain_mutable_format"))) continue;   // faked above
         keep.push_back(names[i]);
     }
     *(uint32_t*)(copy + 48) = (uint32_t)keep.size();

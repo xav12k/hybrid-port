@@ -9,6 +9,10 @@ NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
 T=third_party/FEX/Source/Tools
 rm -rf $T/HybridRunner && mkdir -p $T/HybridRunner
 cp runner/CMakeLists.txt runner/HybridRunner.cpp runner/VkBridge.cpp loader/pe.h winlayer/src/winlayer.h winlayer/src/winlayer.cpp winlayer/src/wl_crt.cpp $T/HybridRunner/
+# libadrenotools (custom Adreno drivers through Android's own Vulkan loader)
+rm -rf build/libadrenotools && git clone --depth 1 --recurse-submodules https://github.com/bylaws/libadrenotools build/libadrenotools
+rm -rf $T/HybridRunner/adrenotools && cp -r build/libadrenotools $T/HybridRunner/adrenotools && rm -rf $T/HybridRunner/adrenotools/.git $T/HybridRunner/adrenotools/lib/linkernsbypass/.git
+sed -i 's/if(NOT ${CMAKE_ANDROID_ARCH_ABI} STREQUAL arm64-v8a)/if(FALSE)/' $T/HybridRunner/adrenotools/CMakeLists.txt $T/HybridRunner/adrenotools/lib/linkernsbypass/CMakeLists.txt
 # Vulkan function signatures, made from the NDK's own Vulkan header
 VKH=$(find "$NDK" -name vulkan_core.h | head -1)
 [ -n "$VKH" ] || { echo "vulkan_core.h not found in the NDK"; exit 1; }
@@ -23,6 +27,12 @@ RUN=$(find build/fex-android -name HybridRunner -type f | head -1)
 OUT=build/pkg/hybrid-test
 rm -rf "$OUT" && mkdir -p "$OUT"
 "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip -o "$OUT/HybridRunner" "$RUN"
+# the adrenotools hook libraries (loaded by the loader hook; must sit next to each other)
+mkdir -p "$OUT/hooks"
+for f in libhook_impl.so libmain_hook.so libgsl_alloc_hook.so libfile_redirect_hook.so; do
+  P=$(find build/fex-android -name "$f" -type f | head -1); [ -n "$P" ] || { echo "missing $f"; exit 1; }
+  "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip -o "$OUT/hooks/$f" "$P"
+done
 # DXVK (ready-made Windows dlls from the official release; zlib license)
 V="${DXVK_VERSION:-2.6.2}"
 mkdir -p build/dxvk && curl -fL -o build/dxvk/dxvk.tar.gz "https://github.com/doitsujin/dxvk/releases/download/v$V/dxvk-$V.tar.gz" && tar xzf build/dxvk/dxvk.tar.gz -C build/dxvk
