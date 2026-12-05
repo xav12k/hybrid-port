@@ -220,7 +220,12 @@ inline bool pe_rt_setup(const char* dll, void* lookup_fn, void* unhandled_fn) {
     PeHost& H = *pe_host(); std::string e; auto rt = pe_load(dll, e);
     if (!rt) { fprintf(stderr, "pe: no exception runtime (%s)\n", e.c_str()); return false; }
     pe_rt_image() = rt; pe_loaded()["hybridrt.dll"] = rt;
-    H.call(pe_find_export(*rt, "rt_init"), (uint64_t)(uintptr_t)H.make_stub(lookup_fn), (uint64_t)(uintptr_t)H.make_stub(unhandled_fn), 0);
+    uint64_t init = pe_find_export(*rt, "rt_init");
+    uint64_t s1 = (uint64_t)(uintptr_t)H.make_stub(lookup_fn), s2 = (uint64_t)(uintptr_t)H.make_stub(unhandled_fn);
+    fprintf(stderr, "pe: exception runtime: rt_init=0x%llx stubs=0x%llx,0x%llx\n", (unsigned long long)init, (unsigned long long)s1, (unsigned long long)s2);
+    if (!init || !s1 || !s2) { fprintf(stderr, "pe: exception runtime incomplete\n"); return false; }
+    H.call(init, s1, s2, 0);
+    fprintf(stderr, "pe: exception runtime ready\n");
     H.override_import = pe_rt_override;
     return true;
 }
