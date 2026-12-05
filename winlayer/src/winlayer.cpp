@@ -81,7 +81,9 @@ WL_API uint64_t wl_CreateFileA(const char* name, uint32_t access, uint32_t, void
     if (fd < 0) { t_lasterr = (errno == ENOENT) ? ERR_FILE_NOT_FOUND : ERR_ACCESS; return (uint64_t)-1; }
     return 0x100 + (uint64_t)fd;
 }
+bool close_sem(uint64_t h);
 WL_API int wl_CloseHandle(uint64_t h) {
+    if (h >= 0x300000 && h < 0x400000) return close_sem(h);
     if (h >= 0x200000) return close_obj(h);
     int fd = fd_of(h); if (fd < 3) return fd >= 0;   // never close the console
     return close(fd) == 0;
@@ -182,7 +184,9 @@ WL_API uint64_t wl_CreateEventA(void*, int manual, int initial, const char*) {
 }
 WL_API int wl_SetEvent(uint64_t h) { auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0; } { std::lock_guard<std::mutex> lk(o->m); o->signaled = true; } o->cv.notify_all(); return 1; }
 WL_API int wl_ResetEvent(uint64_t h) { auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0; } std::lock_guard<std::mutex> lk(o->m); o->signaled = false; return 1; }
+WL_API uint32_t wl_WaitForSingleObjectEx(uint64_t h, uint32_t ms, int);
 WL_API uint32_t wl_WaitForSingleObject(uint64_t h, uint32_t ms) {
+    if (h >= 0x300000 && h < 0x400000) return wl_WaitForSingleObjectEx(h, ms, 0);   // semaphores (the C++ runtime's mutexes wait on these)
     auto o = get_obj(h); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0xFFFFFFFFu; }
     std::unique_lock<std::mutex> lk(o->m);
     auto ready = [&] { return o->signaled; };
@@ -191,17 +195,24 @@ WL_API uint32_t wl_WaitForSingleObject(uint64_t h, uint32_t ms) {
     if (!o->manual && !o->is_thread) o->signaled = false;                              // auto-reset event
     return 0;
 }
+long sem_count(uint64_t h);
+bool sem_take(uint64_t h);
 WL_API uint32_t wl_WaitForMultipleObjects(uint32_t n, const uint64_t* hs, int all, uint32_t ms) {
     auto start = std::chrono::steady_clock::now();
     for (;;) {
         uint32_t ready = 0, first = 0xFFFFFFFFu;
         for (uint32_t i = 0; i < n; i++) {
+            if (hs[i] >= 0x300000 && hs[i] < 0x400000) { if (sem_count(hs[i]) > 0) { ready++; if (first == 0xFFFFFFFFu) first = i; } else if (sem_count(hs[i]) < 0) { t_lasterr = ERR_INVALID_HANDLE; return 0xFFFFFFFFu; } continue; }
             auto o = get_obj(hs[i]); if (!o) { t_lasterr = ERR_INVALID_HANDLE; return 0xFFFFFFFFu; }
             std::lock_guard<std::mutex> lk(o->m);
             if (o->signaled) { ready++; if (first == 0xFFFFFFFFu) first = i; }
         }
         if (all ? ready == n : ready > 0) {
-            for (uint32_t i = 0; i < n; i++) { auto o = get_obj(hs[i]); std::lock_guard<std::mutex> lk(o->m); if (o->signaled && !o->manual && !o->is_thread) o->signaled = false; }
+            for (uint32_t i = 0; i < n; i++) {
+                if (hs[i] >= 0x300000 && hs[i] < 0x400000) { if (!all && i != first) continue; if (!sem_take(hs[i])) { ready = 0; } continue; }
+                if (!all && i != first) continue;   // only the one that satisfied the wait is consumed
+                auto o = get_obj(hs[i]); std::lock_guard<std::mutex> lk(o->m); if (o->signaled && !o->manual && !o->is_thread) o->signaled = false;
+            }
             return all ? 0 : first;
         }
         if (ms != 0xFFFFFFFFu && std::chrono::steady_clock::now() - start >= std::chrono::milliseconds(ms)) return 0x102;
@@ -310,6 +321,9 @@ WL_API int wl_ReleaseSemaphore(uint64_t h, int32_t n, int32_t* prev) {
     { std::lock_guard<std::mutex> lk(sm->m); if (prev) *prev = (int32_t)sm->count; if (sm->count + n > sm->max) { t_lasterr = 298; return 0; } sm->count += n; }
     sm->cv.notify_all(); return 1;
 }
+long sem_count(uint64_t h) { std::shared_ptr<Sem> sm; { std::lock_guard<std::mutex> lk(g_sem_mu); auto it = g_sems.find(h); if (it == g_sems.end()) return -1; sm = it->second; } std::lock_guard<std::mutex> lk(sm->m); return sm->count; }
+bool sem_take(uint64_t h) { std::shared_ptr<Sem> sm; { std::lock_guard<std::mutex> lk(g_sem_mu); auto it = g_sems.find(h); if (it == g_sems.end()) return false; sm = it->second; } std::lock_guard<std::mutex> lk(sm->m); if (sm->count <= 0) return false; sm->count--; return true; }
+bool close_sem(uint64_t h) { std::lock_guard<std::mutex> lk(g_sem_mu); return g_sems.erase(h) ? 1 : 0; }
 WL_API uint32_t wl_WaitForSingleObjectEx(uint64_t h, uint32_t ms, int) {
     if (h >= 0x300000 && h < 0x400000) {
         std::shared_ptr<Sem> sm; { std::lock_guard<std::mutex> lk(g_sem_mu); auto it = g_sems.find(h); if (it == g_sems.end()) return 0xFFFFFFFFu; sm = it->second; }
