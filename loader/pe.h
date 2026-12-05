@@ -4,6 +4,7 @@
 #pragma once
 #include "winlayer.h"
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -123,7 +124,9 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
 
     auto img = std::make_shared<PeImage>();
     img->name = low; img->is_dll = (fh->chars & 0x2000) != 0; img->size = oh->imagesz;
+    if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe: loading %s\n", low.c_str());
     img->base = H.map(oh->imagebase, oh->imagesz);
+    if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe: mapped at %p\n", (void*)img->base);
     if (!img->base) { err = "cannot reserve memory for " + path; return nullptr; }
     uint8_t* base = img->base;
     memcpy(base, d.data(), oh->hdrsz < d.size() ? oh->hdrsz : d.size());
@@ -163,6 +166,7 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
     if (oh->ndirs > 1 && oh->dirs[1].size) {
         for (auto* id = (PeImportDesc*)(base + oh->dirs[1].rva); id->name; id++) {
             const char* dll = (const char*)(base + id->name);
+            if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe: imports from %s\n", dll);
             std::string dlow = pe_lower(dll);
             std::shared_ptr<PeImage> other;
             if (!pe_is_system_dll(dlow)) { std::string e2; other = pe_get_dll(dll, e2); if (!other) { fprintf(stderr, "pe: %s needs %s: %s\n", low.c_str(), dll, e2.c_str()); } }
@@ -173,6 +177,7 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
                 if (*look >> 63) { snprintf(ord, sizeof ord, "#%u", (unsigned)(*look & 0xffff)); name = ord; }
                 else name = (const char*)(base + (*look & 0x7fffffff) + 2);
                 uint64_t addr = 0;
+                if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe:   %s\n", name);
                 if (other) addr = pe_find_export(*other, name);
                 else {
                     size_t blen = 0;
