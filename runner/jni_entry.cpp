@@ -11,6 +11,32 @@
 #include <signal.h>
 #include <dlfcn.h>
 #include <ucontext.h>
+#include <dirent.h>
+#include <pthread.h>
+#include <stdio.h>
+
+// Watchdog: every 3 s writes one line per thread (name, state, current syscall) so a hang or a silent death can be told apart.
+static void* watchdog(void*) {
+  for (int tick = 1;; tick++) {
+    sleep(3);
+    fprintf(stderr, "[watch %ds]", tick * 3);
+    if (DIR* d = opendir("/proc/self/task")) {
+      while (dirent* e = readdir(d)) {
+        if (e->d_name[0] == '.') continue;
+        char path[96], buf[256]; 
+        snprintf(path, sizeof path, "/proc/self/task/%s/stat", e->d_name);
+        char comm[64] = "?"; char st = '?';
+        if (FILE* f = fopen(path, "r")) { if (fgets(buf, sizeof buf, f)) { char* a = strchr(buf, '('); char* b = strrchr(buf, ')'); if (a && b) { *b = 0; snprintf(comm, sizeof comm, "%s", a + 1); st = b[2]; } } fclose(f); }
+        char sc[64] = ""; snprintf(path, sizeof path, "/proc/self/task/%s/syscall", e->d_name);
+        if (FILE* f = fopen(path, "r")) { if (fgets(sc, sizeof sc, f)) { char* sp = strchr(sc, ' '); if (sp) *sp = 0; } fclose(f); }
+        fprintf(stderr, " %s:%s:%c:%s", e->d_name, comm, st, sc);
+      }
+      closedir(d);
+    }
+    fprintf(stderr, "\n");
+  }
+  return nullptr;
+}
 
 // Crash reporter: writes what happened to the log (stderr is the log file) so a crash is not silent.
 static void crash_handler(int sig, siginfo_t* si, void* uc) {
@@ -52,6 +78,7 @@ extern "C" JNIEXPORT jint JNICALL Java_com_shadowxavier_hybrid_NativeRunner_run(
   setenv("HYBRID_HOOK_DIR", d.c_str(), 1);
   setvbuf(stderr, nullptr, _IONBF, 0);
   install_crash_handlers();
+  { pthread_t t; pthread_create(&t, nullptr, watchdog, nullptr); pthread_detach(t); }
   std::vector<char*> argv = {strdup("hybrid"), strdup(e.c_str()), nullptr};
   int rc = hybrid_main(2, argv.data(), environ);
   fprintf(stderr, "== program finished, code %d ==\n", rc);
