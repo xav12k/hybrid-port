@@ -77,7 +77,7 @@ bool open_host() {
         char cwd[1024];
         if (!lib.empty() && getcwd(cwd, sizeof cwd)) {
             std::string base = cwd;
-            void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (base + "/hooks/").c_str(), (base + "/turnip/").c_str(), lib.c_str(), nullptr, nullptr);
+            void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (getenv("HYBRID_HOOK_DIR") ? std::string(getenv("HYBRID_HOOK_DIR")) + "/" : base + "/hooks/").c_str(), (base + "/turnip/").c_str(), lib.c_str(), nullptr, nullptr);
             void* gp = h ? dlsym(h, "vkGetInstanceProcAddr") : nullptr;
             if (gp) { g_lib = h; g_gipa = (PFN_gipa)gp; g_loader_mode = true; fprintf(stderr, "vk: using Android's Vulkan loader with custom driver %s (adrenotools)\n", lib.c_str()); return true; }
             fprintf(stderr, "vk: adrenotools could not open the loader (%s); trying the driver directly\n", h ? "no vkGetInstanceProcAddr" : "open failed");
@@ -227,7 +227,18 @@ WL_API int vk_CreateDevice(void* pd, const uint8_t* ci, const void* alloc, void*
     fprintf(stderr, "vk: vkCreateDevice (%u extensions) -> %d\n", (unsigned)keep.size(), r);
     return r;
 }
-WL_API int vk_CreateWin32SurfaceKHR(void*, const void*, const void*, void*) { fprintf(stderr, "vk: vkCreateWin32SurfaceKHR is not connected to Android yet\n"); return -3; }
+void* g_native_window = nullptr;   // ANativeWindow* from the app's SurfaceView (set by hybrid_set_window)
+WL_API int vk_CreateWin32SurfaceKHR(void* instance, const void*, const void* alloc, void* out) {
+    if (!g_native_window) { fprintf(stderr, "vk: vkCreateWin32SurfaceKHR: no Android window available (run inside the app)\n"); return -3; }
+    typedef int (*PFN)(void*, const void*, const void*, void*);
+    auto fn = (PFN)g_gipa(instance, "vkCreateAndroidSurfaceKHR");
+    if (!fn) { fprintf(stderr, "vk: the Vulkan loader has no vkCreateAndroidSurfaceKHR\n"); return -7; }
+    struct { uint32_t sType; const void* pNext; uint32_t flags; void* window; } ci = {1000008000, nullptr, 0, g_native_window};
+    int r = fn(instance, &ci, alloc, out);
+    fprintf(stderr, "vk: vkCreateAndroidSurfaceKHR -> %d\n", r);
+    return r;
+}
+
 WL_API uint32_t vk_GetPhysicalDeviceWin32PresentationSupportKHR(void*, uint32_t) { return 1; }
 
 void* override_stub(const char* name) {
@@ -271,6 +282,7 @@ WL_API void* vk_GetDeviceProcAddr(void* dev, const char* name) {
     return forward_stub(h, name);
 }
 }  // namespace
+extern "C" __attribute__((visibility("default"))) void hybrid_set_window(void* w) { g_native_window = w; }
 
 // Called by the loader for LoadLibrary / GetProcAddress.
 extern "C" uint64_t vkbridge_load(const char* name) {

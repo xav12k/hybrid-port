@@ -36,19 +36,8 @@ jobs:
       - name: Stage 4a - launcher settings logic
         run: ./stages/stage04_launcher_logic.sh
 
-  apk:
-    if: ${{ inputs.build_apk }}
-    needs: stages
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: APK build (not written yet)
-        run: |
-          echo "The Gradle project and NDK build come in stage 4."
-          exit 1
-
   fex_probe:
-    if: ${{ inputs.probe_fex }}
+    if: ${{ inputs.probe_fex || inputs.build_apk }}
     needs: stages
     runs-on: ubuntu-24.04
     permissions:
@@ -67,6 +56,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./stages/stage09_runner_package.sh
+      - name: Install Java and Gradle
+        if: ${{ inputs.build_apk }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Stage 11 - Android app (APK)
+        if: ${{ inputs.build_apk }}
+        run: |
+          curl -fsSL -o /tmp/gradle.zip https://services.gradle.org/distributions/gradle-8.9-bin.zip && unzip -q /tmp/gradle.zip -d /tmp
+          export PATH=/tmp/gradle-8.9/bin:$PATH
+          ./stages/stage11_apk.sh
+      - name: Publish the APK (public download link)
+        if: ${{ inputs.build_apk }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete apk-latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create apk-latest build/apk/hybrid-launcher.apk --repo "$GITHUB_REPOSITORY" --prerelease --title "Latest APK" --notes "Test APK (debug-signed)."
       - name: Publish the test package (public download link)
         env:
           GH_TOKEN: ${{ github.token }}

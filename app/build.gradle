@@ -1,0 +1,20 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.shadowxavier.hybrid'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.shadowxavier.hybrid'
+        minSdk 29
+        targetSdk 29          // keeps the app free to load its own driver libraries from app data
+        versionCode 1
+        versionName '0.1'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    packaging { jniLibs { useLegacyPackaging = true } }   // libraries are extracted: the Vulkan loader hook needs real files
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main {
+        java.srcDirs = ['src/main/java']
+        jniLibs.srcDirs = ['src/main/jniLibs']
+        assets.srcDirs = ['src/main/assets']
+    }
+}

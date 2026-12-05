@@ -233,7 +233,11 @@ static WL_API void HostRtUnhandled(uint64_t code, uint64_t rip) {
 extern "C" uint64_t vkbridge_load(const char*);
 extern "C" void* vkbridge_getproc(uint64_t, const char*);
 
+#ifdef HYBRID_LIB
+extern "C" __attribute__((visibility("default"))) int hybrid_main(int argc, char** argv, char** const envp) {   // in-process (Android app)
+#else
 int main(int argc, char** argv, char** const envp) {
+#endif
   STEP("start");
   LogMan::Throw::InstallHandler(AssertHandler);
   LogMan::Msg::InstallHandler(MsgHandler);
@@ -287,5 +291,9 @@ int main(int argc, char** argv, char** const envp) {
   uint64_t rax = RunGuestSync(img->entry, 0, 0, 0);
   fprintf(stderr, "runner: faulted=%s, unknown host calls=%llu, program returned %d\n", g_fault ? "YES" : "no", (unsigned long long)g_unknown, (int)rax);
   fflush(nullptr);
+#ifdef HYBRID_LIB
+  return g_fault ? 102 : (int)(rax & 0xff);   // the app keeps running
+#else
   _exit(g_fault ? 102 : (int)(rax & 0xff));   // skip slow shutdown
+#endif
 }

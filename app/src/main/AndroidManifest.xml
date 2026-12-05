@@ -3,6 +3,8 @@
     package="com.shadowxavier.hybrid">
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
     <application android:label="Hybrid Launcher" android:extractNativeLibs="true">
+        <activity android:name=".RunActivity" android:exported="false" android:process=":run"
+                  android:screenOrientation="sensorLandscape"/>
         <activity android:name=".SettingsActivity" android:exported="false"
                   android:screenOrientation="sensorLandscape"/>
         <activity android:name=".MainActivity" android:exported="true"
