@@ -12,3 +12,5 @@ Credit for ideas and code used in this project. Each component keeps its own lic
 
 When code from CyPort-Android is added, the original copyright and MIT license notice will be kept
 with those files.
+
+| [Mesa Turnip](https://gitlab.freedesktop.org/mesa/mesa) (build packaged by [K11MCH1/AdrenoToolsDrivers](https://github.com/K11MCH1/AdrenoToolsDrivers)) | Open-source Vulkan driver for Adreno GPUs, downloaded at build time | MIT |

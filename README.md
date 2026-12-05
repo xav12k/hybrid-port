@@ -36,6 +36,7 @@ Windows function or a crash. Then we fix that.
 - [x] Threads, events, waits, text conversion, GetProcAddress on the phone (tested)
 - [x] Game dlls load from the game folder, Windows thread info block (TEB/PEB) on the phone (tested)
 - [x] C runtime, locks, floating-point calls on the phone (6 tests pass)
+- [x] Real Windows exceptions (try/except/finally, C++ throw support) on the phone; DXVK creates a Direct3D 11 device on the phone GPU (Turnip driver) (tested)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 

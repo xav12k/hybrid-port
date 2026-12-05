@@ -73,7 +73,7 @@ if [ -f build/turnip/driver.zip ]; then
   cp build/turnip/*.so "$OUT/turnip/" || { echo "TURNIP: no .so in driver zip"; exit 1; }
   for so in build/turnip/*.so; do echo "TURNIP: symbols:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --defined-only "$so" | head -40 || true; echo "TURNIP: needs:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$so" | grep NEEDED; done
 fi
-cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hello_seh.exe build/testpe/hybridrt.dll build/testpe/hybrid_test.dll "$OUT"/
+cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hello_seh.exe build/testpe/hello_d3d11_clear.exe build/testpe/hybridrt.dll build/testpe/hybrid_test.dll "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'
 #!/data/data/com.termux/files/usr/bin/sh
 cd "$(dirname "$0")"
@@ -105,6 +105,9 @@ echo "--- test 7 exit code: $r7 (0 = DXVK created a DXGI factory)"
 echo "== Test 8: Direct3D 11 device on the phone's GPU =="
 ./HybridRunner hello_d3d11.exe; r8=$?
 echo "--- test 8 exit code: $r8 (0 = device created)"
+echo "== Test 10: clear a texture and read it back through DXVK =="
+./HybridRunner hello_d3d11_clear.exe; r10=$?
+echo "--- test 10 exit code: $r10 (0 = good)"
 echo "== DXVK log (last lines) =="
 tail -40 game_d3d11.log 2>/dev/null
 rm -f hybrid_test.tmp
