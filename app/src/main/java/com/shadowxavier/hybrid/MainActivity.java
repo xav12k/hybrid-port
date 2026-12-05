@@ -82,15 +82,29 @@ public class MainActivity extends Activity {
         try {
             File d = new File(getFilesDir(), "hybrid-test");
             StringBuilder sb = new StringBuilder();
-            for (String n : new String[]{"crash.txt", "run.log"}) {
-                File f = new File(d, n);
-                if (!f.exists()) continue;
-                byte[] b = new byte[(int) Math.min(f.length(), 6000)];
-                try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) { r.seek(f.length() - b.length); r.readFully(b); }
-                sb.append("--- ").append(n).append(" (end) ---\n").append(new String(b, "UTF-8")).append("\n");
+            File c = new File(d, "crash.txt");
+            if (c.exists()) sb.append("--- crash.txt ---\n").append(tail(c, 3000)).append("\n");
+            File r = new File(d, "run.log");
+            if (r.exists()) {
+                // short view: drop the long extension list and the NULL proc-address noise
+                StringBuilder keep = new StringBuilder();
+                for (String ln : tail(r, 60000).split("\n")) {
+                    if (ln.contains("device extensions:") || ln.contains("-> NULL") || ln.startsWith("[watch") || ln.startsWith("== fpcall")) continue;
+                    keep.append(ln.length() > 300 ? ln.substring(0, 300) + "..." : ln).append("\n");
+                }
+                String k = keep.toString();
+                sb.append("--- run.log (short) ---\n").append(k.length() > 5000 ? k.substring(k.length() - 5000) : k).append("\n");
             }
+            File[] logs = d.listFiles((dir, n) -> n.endsWith(".log") && !n.equals("run.log"));
+            if (logs != null) for (File f : logs) sb.append("--- ").append(f.getName()).append(" ---\n").append(tail(f, 2500)).append("\n");
             return sb.length() == 0 ? "No test log yet." : sb.toString();
         } catch (Exception e) { return "Could not read the log: " + e; }
+    }
+
+    private static String tail(File f, int max) throws java.io.IOException {
+        byte[] b = new byte[(int) Math.min(f.length(), max)];
+        try (java.io.RandomAccessFile r = new java.io.RandomAccessFile(f, "r")) { r.seek(f.length() - b.length); r.readFully(b); }
+        return new String(b, "UTF-8");
     }
 
     @Override protected void onResume() { super.onResume(); if (prefs != null && new File(getFilesDir(), "hybrid-test/run.log").exists()) status.setText(lastRunLog()); }
