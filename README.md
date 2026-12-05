@@ -39,6 +39,7 @@ Windows function or a crash. Then we fix that.
 - [x] Real Windows exceptions (try/except/finally, C++ throw support) on the phone; DXVK creates a Direct3D 11 device on the phone GPU (Turnip driver) (tested)
 - [x] Android Vulkan loader + Turnip via libadrenotools works on the phone (real surface/swapchain support available) (tested)
 - [x] Android app (APK) runs the runner in-process; a Direct3D 11 swapchain presents live frames on the app window with the Turnip GPU driver (tested on a phone)
+- [x] Real drawing: hand-made Shader Model 4 vertex/pixel shaders and a coloured triangle through DXVK on the phone GPU (tested on a phone)
 - [ ] Get the game to start
 - [ ] Menu, touch controls, custom GPU drivers, speed
 
