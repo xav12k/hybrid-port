@@ -62,6 +62,17 @@ public class MainActivity extends Activity {
             startActivity(new Intent(this, RunActivity.class).putExtra("exe", ge.getText().toString().trim())
                 .putExtra("gamedir", gp.getText().toString().trim()));
         });
+        Button drvBtn = new Button(this);
+        final String[] drvs = {"auto", "a7xx", "a8xx", "stock"};
+        drvBtn.setText("GPU driver: " + prefs.getString("driver", "auto") + " (tap to change)");
+        drvBtn.setOnClickListener(v -> {
+            String cur = prefs.getString("driver", "auto"); int i = 0;
+            for (int k = 0; k < drvs.length; k++) if (drvs[k].equals(cur)) i = k;
+            String nx = drvs[(i + 1) % drvs.length];
+            prefs.edit().putString("driver", nx).apply();
+            drvBtn.setText("GPU driver: " + nx + " (tap to change)");
+        });
+        root.addView(drvBtn);
         root.addView(allFiles); root.addView(gp); root.addView(ge); root.addView(runGame);
         root.addView(t1); root.addView(t2); root.addView(t3); root.addView(t4); root.addView(lastLog);
         root.addView(status); root.addView(pick); root.addView(start); root.addView(settings); root.addView(logs);

@@ -68,6 +68,15 @@ if not pick:
         if pick: break
 print("TURNIP: chosen", pick and pick["name"])
 if pick: open("build/turnip/driver.zip","wb").write(get(pick["browser_download_url"]))
+pick8 = None
+for r in rel:
+    for a in r["assets"]:
+        if re.match(r"(?i)turnip.*\.zip$", a["name"]) and "a8xx" in a["name"].lower() and "gmem" not in a["name"].lower() and "sysmem" not in a["name"].lower() and "autotuner" not in a["name"].lower():
+            pick8 = a; break
+    if pick8: break
+print("TURNIP8: chosen", pick8 and pick8["name"])
+os.makedirs("build/turnip8", exist_ok=True)
+if pick8: open("build/turnip8/driver.zip","wb").write(get(pick8["browser_download_url"]))
 PY
 # Keep our own copy of the driver zip in a release of this repo (the other site rate-limits CI now and then).
 if [ -f build/turnip/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
@@ -78,6 +87,17 @@ elif [ ! -f build/turnip/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
   gh release download deps --pattern driver.zip --dir build/turnip --repo "$GITHUB_REPOSITORY" || true
 fi
 [ -f build/turnip/driver.zip ] || { echo "TURNIP: driver could not be fetched"; exit 1; }
+# Adreno 8xx build (Snapdragon 8 Elite, 8s Gen 4): optional; cached in our own release like the other one
+if [ -f build/turnip8/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  cp build/turnip8/driver.zip build/turnip8/driver8.zip; gh release upload deps build/turnip8/driver8.zip --clobber --repo "$GITHUB_REPOSITORY" || true
+elif [ ! -f build/turnip8/driver.zip ] && [ -n "${GITHUB_REPOSITORY:-}" ]; then
+  gh release download deps --pattern driver8.zip --dir build/turnip8 --repo "$GITHUB_REPOSITORY" 2>/dev/null && mv build/turnip8/driver8.zip build/turnip8/driver.zip || true
+fi
+if [ -f build/turnip8/driver.zip ]; then
+  mkdir -p "$OUT/turnip8"; (cd build/turnip8 && unzip -qo driver.zip && cat meta.json 2>/dev/null)
+  cp build/turnip8/meta.json "$OUT/turnip8/" 2>/dev/null || true
+  cp build/turnip8/*.so "$OUT/turnip8/" || true
+else echo "TURNIP8: no Adreno 8xx driver found"; fi
 if [ -f build/turnip/driver.zip ]; then
   (cd build/turnip && unzip -qo driver.zip && ls -la && cat meta.json 2>/dev/null)
   cp build/turnip/meta.json "$OUT/turnip/" 2>/dev/null || true

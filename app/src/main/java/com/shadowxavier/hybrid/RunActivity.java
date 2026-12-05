@@ -76,6 +76,14 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
                 }
                 try (FileWriter w = new FileWriter(mark)) { w.write(String.valueOf(stamp)); }
             }
+            String drv = getSharedPreferences("hybrid", MODE_PRIVATE).getString("driver", "auto");
+            String soc = android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : "";
+            if (drv.equals("auto")) drv = soc.matches("(?i)SM87.*|SM88.*|SM8750.*|SM8735.*") && new File(dir, "turnip8").exists() ? "a8xx" : "a7xx";
+            try {
+                if (drv.equals("a8xx")) android.system.Os.setenv("HYBRID_TURNIP_DIR", "turnip8", true);
+                if (drv.equals("stock")) android.system.Os.setenv("HYBRID_STOCK_DRIVER", "1", true);
+            } catch (Exception ignored) {}
+            say("Driver: " + drv + " (chip " + soc + ")\n");
             File logf = new File(dir, "run.log");
             say("Running " + exe + " ...\n");
             // The runner replaces this process's output with the log file; a poller below shows it.
