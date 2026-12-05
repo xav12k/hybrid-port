@@ -21,6 +21,7 @@ grep -q "HybridRunner" $T/CMakeLists.txt || sed -i 's#^  add_subdirectory(LinuxE
 grep -q "HybridRunner" $T/CMakeLists.txt || { echo "could not register HybridRunner"; exit 1; }
 cmake -S third_party/FEX -B build/fex-android > build/probe/reconfigure.log 2>&1 || { tail -30 build/probe/reconfigure.log; exit 1; }
 cmake --build build/fex-android --target HybridRunner -j"$(nproc)" 2>&1 | tail -40
+cmake --build build/fex-android --target hook_impl main_hook file_redirect_hook gsl_alloc_hook -j"$(nproc)" 2>&1 | tail -5
 RUN=$(find build/fex-android -name HybridRunner -type f | head -1)
 [ -n "$RUN" ] || { echo "HybridRunner was not built"; exit 1; }
 ./stages/build_test_pe.sh
