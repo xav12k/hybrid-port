@@ -72,10 +72,23 @@ void* hal_get_gipa(void* lib) {
     if (orc != 0 || !dev) return nullptr;
     return *(void**)((uint8_t*)dev + 136);                         // hwvulkan_device_t.GetInstanceProcAddr (after hw_device_t, 64-bit layout)
 }
+#include <sys/system_properties.h>
+// The Turnip driver only works on Qualcomm Adreno GPUs; on Mali and others the phone's own Vulkan driver is used.
+static bool want_custom_driver() {
+    if (getenv("HYBRID_FORCE_TURNIP")) return true;
+    char v[PROP_VALUE_MAX] = {0};
+    __system_property_get("ro.hardware.vulkan", v);
+    if (!v[0]) __system_property_get("ro.board.platform", v);
+    std::string g = v;
+    bool adreno = g.find("adreno") != std::string::npos || g.find("qcom") != std::string::npos || g.rfind("sm", 0) == 0 || g.rfind("kalama", 0) == 0 || g.rfind("taro", 0) == 0 || g.rfind("lahaina", 0) == 0 || g.rfind("msm", 0) == 0 || g.rfind("sdm", 0) == 0 || g.rfind("parrot", 0) == 0 || g.rfind("crow", 0) == 0 || g.rfind("pineapple", 0) == 0;
+    fprintf(stderr, "vk: GPU platform '%s' -> %s\n", v, adreno ? "custom Turnip driver" : "phone's own Vulkan driver");
+    return adreno;
+}
 bool open_host() {
     if (g_gipa) return true;
+    static const bool custom_ok = want_custom_driver();
     // Preferred: Android's own Vulkan loader with our custom (Turnip) driver slipped in (libadrenotools). The loader then provides windows/swapchains.
-    if (!getenv("HYBRID_NO_ADRENOTOOLS")) {
+    if (custom_ok && !getenv("HYBRID_NO_ADRENOTOOLS")) {
         std::string lib = meta_library("turnip");
         if (!lib.empty()) {
             std::string base = rt_dir();
@@ -87,7 +100,7 @@ bool open_host() {
     }
     std::vector<std::string> candidates;
     if (const char* e = getenv("HYBRID_VK_DRIVER")) candidates.push_back(e);
-    { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back("turnip/" + lib); }
+    if (custom_ok) { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back("turnip/" + lib); }
     candidates.push_back("libvulkan.so"); candidates.push_back("libvulkan.so.1");
     for (auto& c : candidates) {
         bool custom = c.find('/') != std::string::npos;
