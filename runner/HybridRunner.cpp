@@ -220,7 +220,12 @@ static uint64_t RunGuestSync(uint64_t entry, uint64_t a, uint64_t b, uint64_t c)
 static void SpawnThread(uint64_t entry, uint64_t param, void* token) {
   std::thread([=] { uint64_t rax = RunGuestBody(entry, param, 0, 0); wl_thread_done(token, (uint32_t)rax); }).detach();
 }
-static WL_API uint64_t HostRtLookup(uint64_t pc, uint64_t* base, uint64_t) { return pe_find_function(pc, base); }
+static WL_API uint64_t HostRtLookup(uint64_t pc, uint64_t* base, uint64_t) {
+  uint64_t r = pe_find_function(pc, base);
+  static bool trace = getenv("HYBRID_EXC_TRACE") != nullptr;
+  if (trace) fprintf(stderr, "exc: frame %s %s\n", pe_describe_address(pc).c_str(), r ? "" : "(no unwind info)");
+  return r;
+}
 static WL_API void HostRtUnhandled(uint64_t code, uint64_t rip) {
   fprintf(stderr, "program raised unhandled exception 0x%08llX at %s\n", (unsigned long long)code, pe_describe_address(rip).c_str());
   fflush(nullptr); _exit(5);
