@@ -78,6 +78,7 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
             }
             String drv = getSharedPreferences("hybrid", MODE_PRIVATE).getString("driver", "auto");
             String soc = android.os.Build.VERSION.SDK_INT >= 31 ? android.os.Build.SOC_MODEL : "";
+            if (drv.equals("auto") && new File(getFilesDir(), "drivers/custom/meta.json").exists()) drv = "custom";
             if (drv.equals("auto")) drv = soc.matches("(?i)SM87.*|SM88.*|SM8750.*|SM8735.*") && new File(dir, "turnip8").exists() ? "a8xx" : "a7xx";
             try {
                 if (drv.equals("a8xx")) android.system.Os.setenv("HYBRID_TURNIP_DIR", "turnip8", true);

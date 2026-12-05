@@ -261,6 +261,19 @@ WL_API int vk_CreateWin32SurfaceKHR(void* instance, const void*, const void* all
     return r;
 }
 
+// Some Adreno drivers answer VK_SUBOPTIMAL_KHR on every frame when the screen is rotated; DXVK then rebuilds the swapchain each frame. Treat it as success.
+WL_API int vk_QueuePresentKHR(void* queue, const void* info) {
+    typedef int (*PFN)(void*, const void*);
+    static PFN fn = (PFN)g_gipa(g_inst, "vkQueuePresentKHR");
+    int r = fn(queue, info);
+    return r == 1000001003 ? 0 : r;
+}
+WL_API int vk_AcquireNextImageKHR(void* dev, uint64_t sc, uint64_t timeout, uint64_t sem, uint64_t fence, uint32_t* idx) {
+    typedef int (*PFN)(void*, uint64_t, uint64_t, uint64_t, uint64_t, uint32_t*);
+    static PFN fn = (PFN)g_gipa(g_inst, "vkAcquireNextImageKHR");
+    int r = fn(dev, sc, timeout, sem, fence, idx);
+    return r == 1000001003 ? 0 : r;
+}
 WL_API uint32_t vk_GetPhysicalDeviceWin32PresentationSupportKHR(void*, uint32_t) { return 1; }
 
 void* override_stub(const char* name) {
@@ -272,6 +285,8 @@ void* override_stub(const char* name) {
     else if (!strcmp(name, "vkEnumerateInstanceExtensionProperties")) fn = (void*)&vk_EnumerateInstanceExtensionProperties;
     else if (!strcmp(name, "vkEnumerateDeviceExtensionProperties")) fn = (void*)&vk_EnumerateDeviceExtensionProperties;
     else if (!strcmp(name, "vkCreateDevice")) fn = (void*)&vk_CreateDevice;
+    else if (!strcmp(name, "vkQueuePresentKHR") && g_loader_mode) fn = (void*)&vk_QueuePresentKHR;
+    else if (!strcmp(name, "vkAcquireNextImageKHR") && g_loader_mode) fn = (void*)&vk_AcquireNextImageKHR;
     else if (!strcmp(name, "vkCreateWin32SurfaceKHR")) fn = (void*)&vk_CreateWin32SurfaceKHR;
     else if (!strcmp(name, "vkGetPhysicalDeviceWin32PresentationSupportKHR")) fn = (void*)&vk_GetPhysicalDeviceWin32PresentationSupportKHR;
     if (!fn) return nullptr;
