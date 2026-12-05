@@ -440,3 +440,12 @@ extern "C" uint64_t wl_resolve_module_handle(const char* name) {
 }
 extern "C" void wl_set_last_error(uint32_t e) { t_lasterr = e; }
 extern "C" int wl_fp_kind(void* fn) { auto it = g_fpkind.find(fn); return it == g_fpkind.end() ? 0 : it->second; }
+
+// Reverse lookup (function pointer -> "dll!name"), used only for call tracing.
+extern "C" const char* wl_name_of(void* fn) {
+    static std::unordered_map<void*, std::string> rev;
+    static bool built = false;
+    static std::mutex mu; std::lock_guard<std::mutex> lk(mu);
+    if (!built) { built = true; for (auto& kv : table()) rev.emplace(kv.second, kv.first); }
+    auto it = rev.find(fn); return it == rev.end() ? nullptr : it->second.c_str();
+}

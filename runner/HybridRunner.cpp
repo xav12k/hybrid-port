@@ -23,6 +23,7 @@
 
 #include <csetjmp>
 #include <mutex>
+#include <atomic>
 #include <thread>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -57,7 +58,27 @@ static bool g_fault = false;
 
 // ---------- calls from the guest into our layer (up to 7 arguments) ----------
 static uint64_t* XmmLow(FEXCore::Core::CpuStateFrame* F, int i) { return g_avx ? &F->State.xmm.avx.data[i][0] : &F->State.xmm.sse.data[i][0]; }
+static uint64_t HostCallImpl(FEXCore::Core::CpuStateFrame* Frame, uint64_t N);
+// Optional ring buffer of the last calls into our layer (HYBRID_CALL_RING=1); dumped when the program aborts or exits.
+static bool g_ring_on = getenv("HYBRID_CALL_RING") != nullptr;
+struct RingEnt { uint32_t n; uint64_t a, b, res; };
+static RingEnt g_ring[96]; static std::atomic<uint64_t> g_ring_pos{0};
+static void RingDump() {
+  uint64_t end = g_ring_pos.load(), start = end > 96 ? end - 96 : 0;
+  fprintf(stderr, "== last calls into the layer ==\n");
+  for (uint64_t i = start; i < end; i++) { auto& e = g_ring[i % 96]; fprintf(stderr, "  %s(0x%llx, 0x%llx) -> 0x%llx\n", e.n < g_names.size() && g_names[e.n] ? g_names[e.n] : "?", (unsigned long long)e.a, (unsigned long long)e.b, (unsigned long long)e.res); }
+}
 static uint64_t HostCall(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
+  if (!g_ring_on) return HostCallImpl(Frame, N);
+  auto& g = Frame->State.gregs;
+  uint64_t a = g[FEXCore::X86State::REG_R10], b = g[FEXCore::X86State::REG_RDX];
+  const char* nm = N < g_names.size() ? g_names[N] : nullptr;
+  if (nm && (strstr(nm, "!abort") || strstr(nm, "!exit") || strstr(nm, "!_exit") || strstr(nm, "!exitprocess") || strstr(nm, "!terminateprocess"))) RingDump();
+  uint64_t r = HostCallImpl(Frame, N);
+  uint64_t pos = g_ring_pos.fetch_add(1); g_ring[pos % 96] = {(uint32_t)N, a, b, r};
+  return r;
+}
+static uint64_t HostCallImpl(FEXCore::Core::CpuStateFrame* Frame, uint64_t N) {
   auto& g = Frame->State.gregs;
   uint64_t a = g[FEXCore::X86State::REG_R10], b = g[FEXCore::X86State::REG_RDX];
   uint64_t c = g[FEXCore::X86State::REG_R8], d = g[FEXCore::X86State::REG_R9];
@@ -127,7 +148,7 @@ static uint8_t* PeMap(uint64_t wanted, size_t size) { return GuestMap(wanted, si
 void* MakeStub(void* fn) {
   std::lock_guard<std::mutex> lk(g_stub_mu);
   if (g_used + 16 > 0x10000) return nullptr;
-  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back((uint8_t)wl_fp_kind(fn)); g_sigs.push_back(nullptr); g_names.push_back(nullptr);
+  uint32_t n = (uint32_t)g_calls.size(); g_calls.push_back(fn); g_kinds.push_back((uint8_t)wl_fp_kind(fn)); g_sigs.push_back(nullptr); g_names.push_back(g_ring_on ? wl_name_of(fn) : nullptr);
   uint32_t num = 0x10000 + n;
   uint8_t* s = g_stubs + g_used; g_used += 16;
   const uint8_t code[] = {0x49, 0x89, 0xCA, 0xB8, (uint8_t)num, (uint8_t)(num >> 8), (uint8_t)(num >> 16), (uint8_t)(num >> 24), 0x0F, 0x05, 0xC3};
