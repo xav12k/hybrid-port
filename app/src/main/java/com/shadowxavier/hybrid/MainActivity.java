@@ -134,7 +134,15 @@ public class MainActivity extends Activity {
                 sb.append("--- run.log (short) ---\n").append(k.length() > 5000 ? k.substring(k.length() - 5000) : k).append("\n");
             }
             File[] logs = d.listFiles((dir, n) -> n.endsWith(".log") && !n.equals("run.log"));
-            if (logs != null) for (File f : logs) sb.append("--- ").append(f.getName()).append(" ---\n").append(tail(f, 2500)).append("\n");
+            if (logs != null) for (File f : logs) {
+                String all = tail(f, 400000);
+                int rec = all.split("recreating swapchain", -1).length - 1;
+                StringBuilder w = new StringBuilder();
+                for (String ln : all.split("\n")) if (ln.startsWith("warn:") || ln.startsWith("err:")) w.append(ln).append("\n");
+                String wt = w.toString();
+                sb.append("--- ").append(f.getName()).append(": swapchain rebuilt ").append(rec).append(" times ---\n")
+                  .append(wt.length() > 2000 ? wt.substring(wt.length() - 2000) : wt).append("\n");
+            }
             return sb.length() == 0 ? "No test log yet." : sb.toString();
         } catch (Exception e) { return "Could not read the log: " + e; }
     }
