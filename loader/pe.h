@@ -180,10 +180,13 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
                 if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe:   %s\n", name);
                 if (other) addr = pe_find_export(*other, name);
                 else {
-                    size_t blen = 0;
+                    size_t blen = 0; bool tr = getenv("HYBRID_PE_TRACE") != nullptr;
+                    if (tr) fprintf(stderr, "pe:   .override\n");
                     if (H.override_import && (addr = H.override_import(name))) {}
+                    else if (tr && fprintf(stderr, "pe:   .code\n") < 0) {}
                     else if (const uint8_t* code = wl_resolve_code(dll, name, &blen)) addr = H.make_code(code, blen);
-                    else if (void* fn = wl_resolve(dll, name)) addr = (uint64_t)(uintptr_t)H.make_stub(fn);
+                    else if (tr && fprintf(stderr, "pe:   .resolve\n") < 0) {}
+                    else if (void* fn = wl_resolve(dll, name)) { if (tr) fprintf(stderr, "pe:   .stub\n"); addr = (uint64_t)(uintptr_t)H.make_stub(fn); }
                 }
                 if (!addr) { missing++; if (other) fprintf(stderr, "pe: %s: %s does not export %s\n", low.c_str(), dll, name); }
                 *thunk = addr;
@@ -218,6 +221,7 @@ inline std::shared_ptr<PeImage>& pe_rt_image() { static std::shared_ptr<PeImage>
 inline uint64_t pe_rt_override(const char* name) {
     static const char* names[] = {"raiseexception", "rtlunwindex", "rtlvirtualunwind", "rtllookupfunctionentry", "rtlcapturecontext", "rtlrestorecontext", "__c_specific_handler"};
     std::string l = pe_lower(name); bool ok = false; for (auto* n : names) if (l == n) ok = true;
+    if (getenv("HYBRID_PE_TRACE")) fprintf(stderr, "pe:   .override ok=%d\n", (int)ok);
     if (!ok || !pe_rt_image()) return 0;
     return pe_find_export(*pe_rt_image(), name);
 }
