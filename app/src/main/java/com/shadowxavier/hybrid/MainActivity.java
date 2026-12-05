@@ -19,7 +19,7 @@ import java.io.OutputStream;
 
 /** Launcher: pick game folder, start, export logs. The app holds no game files. */
 public class MainActivity extends Activity {
-    private static final int PICK_FOLDER = 1, PICK_LOG_DEST = 2;
+    private static final int PICK_FOLDER = 1, PICK_LOG_DEST = 2, PICK_DRIVER = 3;
     private TextView status;
     private SharedPreferences prefs;
 
@@ -63,7 +63,7 @@ public class MainActivity extends Activity {
                 .putExtra("gamedir", gp.getText().toString().trim()));
         });
         Button drvBtn = new Button(this);
-        final String[] drvs = {"auto", "a7xx", "a8xx", "stock"};
+        final String[] drvs = {"auto", "a7xx", "a8xx", "stock", "custom"};
         drvBtn.setText("GPU driver: " + prefs.getString("driver", "auto") + " (tap to change)");
         drvBtn.setOnClickListener(v -> {
             String cur = prefs.getString("driver", "auto"); int i = 0;
@@ -72,7 +72,9 @@ public class MainActivity extends Activity {
             prefs.edit().putString("driver", nx).apply();
             drvBtn.setText("GPU driver: " + nx + " (tap to change)");
         });
-        root.addView(drvBtn);
+        Button imp = new Button(this); imp.setText("Import my own GPU driver (.zip)");
+        imp.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), PICK_DRIVER));
+        root.addView(drvBtn); root.addView(imp);
         root.addView(allFiles); root.addView(gp); root.addView(ge); root.addView(runGame);
         root.addView(t1); root.addView(t2); root.addView(t3); root.addView(t4); root.addView(lastLog);
         root.addView(status); root.addView(pick); root.addView(start); root.addView(settings); root.addView(logs);
@@ -86,6 +88,31 @@ public class MainActivity extends Activity {
             startActivityForResult(i, PICK_LOG_DEST);
         });
         refresh();
+    }
+
+    /** Unpacks a GPU driver zip (adrenotools format: meta.json + the .so) into the app's own folder and selects it. */
+    private String importDriver(Uri u) {
+        try {
+            File dir = new File(getFilesDir(), "drivers/custom");
+            File[] old = dir.listFiles(); if (old != null) for (File f : old) f.delete();
+            dir.mkdirs();
+            String so = null; boolean meta = false;
+            try (java.util.zip.ZipInputStream z = new java.util.zip.ZipInputStream(getContentResolver().openInputStream(u))) {
+                java.util.zip.ZipEntry e; byte[] buf = new byte[65536];
+                while ((e = z.getNextEntry()) != null) {
+                    if (e.isDirectory()) continue;
+                    String n = new File(e.getName()).getName();          // flat: only the file name counts
+                    if (!(n.equals("meta.json") || n.endsWith(".so"))) continue;
+                    try (OutputStream o = new FileOutputStream(new File(dir, n))) { int k; while ((k = z.read(buf)) > 0) o.write(buf, 0, k); }
+                    if (n.equals("meta.json")) meta = true; else so = n;
+                }
+            }
+            if (so == null) return "That zip has no driver (.so) inside.";
+            if (!meta) try (java.io.FileWriter w = new java.io.FileWriter(new File(dir, "meta.json"))) {
+                w.write("{\"schemaVersion\":1,\"name\":\"custom\",\"libraryName\":\"" + so + "\"}"); }
+            prefs.edit().putString("driver", "custom").apply();
+            return "Driver imported (" + so + ") and selected. Run a GPU test now.";
+        } catch (Exception e) { return "Could not import the driver: " + e; }
     }
 
     /** Tail of the last test run's log; a run that crashed leaves only what it printed before. */
@@ -161,6 +188,8 @@ public class MainActivity extends Activity {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION);
             prefs.edit().putString("folder", u.toString()).apply();
             refresh();
+        } else if (req == PICK_DRIVER) {
+            status.setText(importDriver(u));
         } else if (req == PICK_LOG_DEST) {
             try (OutputStream o = getContentResolver().openOutputStream(u)) {
                 File log = new File(getFilesDir(), "hybrid.log");

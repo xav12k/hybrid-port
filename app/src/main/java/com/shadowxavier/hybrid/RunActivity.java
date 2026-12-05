@@ -82,6 +82,7 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
             try {
                 if (drv.equals("a8xx")) android.system.Os.setenv("HYBRID_TURNIP_DIR", "turnip8", true);
                 if (drv.equals("stock")) android.system.Os.setenv("HYBRID_STOCK_DRIVER", "1", true);
+                if (drv.equals("custom")) android.system.Os.setenv("HYBRID_TURNIP_DIR", new File(getFilesDir(), "drivers/custom").getAbsolutePath(), true);
             } catch (Exception ignored) {}
             say("Driver: " + drv + " (chip " + soc + ")\n");
             File logf = new File(dir, "run.log");

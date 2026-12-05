@@ -48,9 +48,14 @@ bool g_trace = getenv("HYBRID_VK_TRACE") != nullptr;
 // Reads "libraryName" out of a driver package's meta.json (tiny text search, no JSON library needed).
 // Folder with our own files (DXVK, driver). In the app this is the work folder while the game runs from its own folder.
 static std::string rt_dir() { const char* e = getenv("HYBRID_RT_DIR"); if (e && *e) return e; char c[1024]; return getcwd(c, sizeof c) ? std::string(c) : std::string("."); }
+// Folder of the Turnip driver: the app can point HYBRID_TURNIP_DIR at another folder (relative to ours, or absolute).
+static std::string turnip_dir() {
+    const char* o = getenv("HYBRID_TURNIP_DIR");
+    if (!o || !*o) return rt_dir() + "/turnip";
+    return o[0] == '/' ? std::string(o) : rt_dir() + "/" + o;
+}
 std::string meta_library(const std::string& dir0) {
-    const char* ov = getenv("HYBRID_TURNIP_DIR");
-    std::string dir = rt_dir() + "/" + ((ov && *ov && dir0 == "turnip") ? ov : dir0.c_str());
+    std::string dir = dir0 == "turnip" ? turnip_dir() : rt_dir() + "/" + dir0;
     FILE* f = fopen((dir + "/meta.json").c_str(), "rb"); if (!f) return "";
     std::string t; char b[512]; size_t n; while ((n = fread(b, 1, sizeof b, f)) > 0) t.append(b, n); fclose(f);
     size_t k = t.find("\"libraryName\""); if (k == std::string::npos) return "";
@@ -94,7 +99,7 @@ bool open_host() {
         std::string lib = meta_library("turnip");
         if (!lib.empty()) {
             std::string base = rt_dir();
-            void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (getenv("HYBRID_HOOK_DIR") ? std::string(getenv("HYBRID_HOOK_DIR")) + "/" : base + "/hooks/").c_str(), (base + "/" + (getenv("HYBRID_TURNIP_DIR") ? getenv("HYBRID_TURNIP_DIR") : "turnip") + "/").c_str(), lib.c_str(), nullptr, nullptr);
+            void* h = adrenotools_open_libvulkan(RTLD_NOW | RTLD_LOCAL, ADRENOTOOLS_DRIVER_CUSTOM, nullptr, (getenv("HYBRID_HOOK_DIR") ? std::string(getenv("HYBRID_HOOK_DIR")) + "/" : base + "/hooks/").c_str(), (turnip_dir() + "/").c_str(), lib.c_str(), nullptr, nullptr);
             void* gp = h ? dlsym(h, "vkGetInstanceProcAddr") : nullptr;
             if (gp) { g_lib = h; g_gipa = (PFN_gipa)gp; g_loader_mode = true; fprintf(stderr, "vk: using Android's Vulkan loader with custom driver %s (adrenotools)\n", lib.c_str()); return true; }
             fprintf(stderr, "vk: adrenotools could not open the loader (%s); trying the driver directly\n", h ? "no vkGetInstanceProcAddr" : "open failed");
@@ -102,7 +107,7 @@ bool open_host() {
     }
     std::vector<std::string> candidates;
     if (const char* e = getenv("HYBRID_VK_DRIVER")) candidates.push_back(e);
-    if (custom_ok) { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back(std::string(getenv("HYBRID_TURNIP_DIR") ? getenv("HYBRID_TURNIP_DIR") : "turnip") + "/" + lib); }
+    if (custom_ok) { std::string lib = meta_library("turnip"); if (!lib.empty()) candidates.push_back(turnip_dir() + "/" + lib); }
     candidates.push_back("libvulkan.so"); candidates.push_back("libvulkan.so.1");
     for (auto& c : candidates) {
         bool custom = c.find('/') != std::string::npos;
