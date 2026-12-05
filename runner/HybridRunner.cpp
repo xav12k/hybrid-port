@@ -199,6 +199,11 @@ static uint64_t RunGuestSync(uint64_t entry, uint64_t a, uint64_t b, uint64_t c)
 static void SpawnThread(uint64_t entry, uint64_t param, void* token) {
   std::thread([=] { uint64_t rax = RunGuestBody(entry, param, 0, 0); wl_thread_done(token, (uint32_t)rax); }).detach();
 }
+static WL_API uint64_t HostRtLookup(uint64_t pc, uint64_t* base, uint64_t) { return pe_find_function(pc, base); }
+static WL_API void HostRtUnhandled(uint64_t code, uint64_t rip) {
+  fprintf(stderr, "program raised unhandled exception 0x%08llX at %s\n", (unsigned long long)code, pe_describe_address(rip).c_str());
+  fflush(nullptr); _exit(5);
+}
 extern "C" uint64_t vkbridge_load(const char*);
 extern "C" void* vkbridge_getproc(uint64_t, const char*);
 
@@ -243,6 +248,7 @@ int main(int argc, char** argv, char** const envp) {
   host.dll_dir = slash == std::string::npos ? "." : exe.substr(0, slash);
   pe_install(&host);
   std::string err;
+  { std::string d = host.dll_dir + "/hybridrt.dll"; pe_rt_setup(d.c_str(), (void*)&HostRtLookup, (void*)&HostRtUnhandled); }
   auto img = pe_load(exe, err);
   if (!img) { fprintf(stderr, "runner: %s\n", err.c_str()); return 101; }
   *(uint64_t*)(g_peb + 0x10) = (uint64_t)(uintptr_t)img->base;

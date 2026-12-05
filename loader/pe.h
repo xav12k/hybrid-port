@@ -41,6 +41,8 @@ struct PeHost {
     // Built-in modules the host program provides itself (for example the Vulkan bridge). May be null.
     uint64_t (*builtin_load)(const char* name) = nullptr;
     void* (*builtin_getproc)(uint64_t module, const char* name) = nullptr;
+    // Names the program should get from program-side code instead of the Windows layer (the exception runtime). May be null.
+    uint64_t (*override_import)(const char* name) = nullptr;
 };
 
 struct PeImage {
@@ -51,6 +53,25 @@ struct PeImage {
     bool is_dll = false;
     std::unordered_map<std::string, uint64_t> exports;   // lowercase name -> address
 };
+
+// Every loaded exe/dll: needed to find the unwind tables (.pdata) of the code that is running.
+struct PeModule { uint64_t base, size; uint32_t pdata_rva, pdata_size; std::string name; };
+inline std::vector<PeModule>& pe_modules() { static std::vector<PeModule> v = [] { std::vector<PeModule> x; x.reserve(256); return x; }(); return v; }
+// RUNTIME_FUNCTION lookup: returns the address of the entry for 'pc' (0 = none), and the module base.
+inline uint64_t pe_find_function(uint64_t pc, uint64_t* basep) {
+    for (auto& m : pe_modules()) {
+        if (pc < m.base || pc >= m.base + m.size) continue;
+        if (basep) *basep = m.base;
+        const uint32_t* t = (const uint32_t*)(uintptr_t)(m.base + m.pdata_rva); uint32_t n = m.pdata_size / 12, rva = (uint32_t)(pc - m.base), lo = 0, hi = n;
+        while (lo < hi) { uint32_t mid = (lo + hi) / 2; if (rva < t[mid * 3]) hi = mid; else if (rva >= t[mid * 3 + 1]) lo = mid + 1; else return m.base + m.pdata_rva + (uint64_t)mid * 12; }
+        return 0;
+    }
+    return 0;
+}
+inline std::string pe_describe_address(uint64_t pc) {
+    for (auto& m : pe_modules()) if (pc >= m.base && pc < m.base + m.size) { char b[200]; snprintf(b, sizeof b, "%s+0x%llx", m.name.c_str(), (unsigned long long)(pc - m.base)); return b; }
+    char b[64]; snprintf(b, sizeof b, "0x%llx", (unsigned long long)pc); return b;
+}
 
 inline std::string pe_lower(const char* s) { std::string r = s; for (auto& c : r) c = (char)tolower((unsigned char)c); return r; }
 
@@ -123,6 +144,7 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
             p += rb->size;
         }
     }
+    pe_modules().push_back({(uint64_t)(uintptr_t)base, oh->imagesz, oh->ndirs > 3 ? oh->dirs[3].rva : 0, oh->ndirs > 3 ? oh->dirs[3].size : 0, low});
     // Register early so dlls that import each other do not loop forever.
     if (img->is_dll) pe_loaded()[low] = img;
 
@@ -154,7 +176,8 @@ inline std::shared_ptr<PeImage> pe_load(const std::string& nameOrPath, std::stri
                 if (other) addr = pe_find_export(*other, name);
                 else {
                     size_t blen = 0;
-                    if (const uint8_t* code = wl_resolve_code(dll, name, &blen)) addr = H.make_code(code, blen);
+                    if (H.override_import && (addr = H.override_import(name))) {}
+                    else if (const uint8_t* code = wl_resolve_code(dll, name, &blen)) addr = H.make_code(code, blen);
                     else if (void* fn = wl_resolve(dll, name)) addr = (uint64_t)(uintptr_t)H.make_stub(fn);
                 }
                 if (!addr) { missing++; if (other) fprintf(stderr, "pe: %s: %s does not export %s\n", low.c_str(), dll, name); }
@@ -184,6 +207,22 @@ inline void* pe_layer_getproc(uint64_t handle, const char* name) {
     if (pe_host()->builtin_getproc) { if (void* p = pe_host()->builtin_getproc(handle, name)) return p; }
     for (auto& kv : pe_loaded()) if ((uint64_t)(uintptr_t)kv.second->base == handle) return (void*)(uintptr_t)pe_find_export(*kv.second, name);
     return nullptr;
+}
+// The exception runtime: a small dll (hybridrt.dll) that runs inside the program. lookup/unhandled are host functions it calls.
+inline std::shared_ptr<PeImage>& pe_rt_image() { static std::shared_ptr<PeImage> r; return r; }
+inline uint64_t pe_rt_override(const char* name) {
+    static const char* names[] = {"raiseexception", "rtlunwindex", "rtlvirtualunwind", "rtllookupfunctionentry", "rtlcapturecontext", "rtlrestorecontext", "__c_specific_handler"};
+    std::string l = pe_lower(name); bool ok = false; for (auto* n : names) if (l == n) ok = true;
+    if (!ok || !pe_rt_image()) return 0;
+    return pe_find_export(*pe_rt_image(), name);
+}
+inline bool pe_rt_setup(const char* dll, void* lookup_fn, void* unhandled_fn) {
+    PeHost& H = *pe_host(); std::string e; auto rt = pe_load(dll, e);
+    if (!rt) { fprintf(stderr, "pe: no exception runtime (%s)\n", e.c_str()); return false; }
+    pe_rt_image() = rt; pe_loaded()["hybridrt.dll"] = rt;
+    H.call(pe_find_export(*rt, "rt_init"), (uint64_t)(uintptr_t)H.make_stub(lookup_fn), (uint64_t)(uintptr_t)H.make_stub(unhandled_fn), 0);
+    H.override_import = pe_rt_override;
+    return true;
 }
 inline void pe_install(PeHost* h) {
     pe_host() = h;

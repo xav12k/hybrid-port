@@ -3,6 +3,7 @@
 #include "pe.h"
 #include <thread>
 #include <sys/mman.h>
+#include <unistd.h>
 
 #if defined(__x86_64__)
 #define WL_API __attribute__((ms_abi))
@@ -24,6 +25,9 @@ static void native_spawn(uint64_t entry, uint64_t param, void* token) {
     std::thread([=] { uint32_t rc = ((WL_API uint32_t (*)(uint64_t))entry)(param); wl_thread_done(token, rc); }).detach();
 }
 
+static WL_API uint64_t host_rt_lookup(uint64_t pc, uint64_t* base, uint64_t) { uint64_t r = pe_find_function(pc, base); if (getenv("HYBRID_EXC_TRACE")) fprintf(stderr, "exc: lookup %s -> %s\n", pe_describe_address(pc).c_str(), r ? "found" : "none"); return r; }
+static WL_API void host_rt_unhandled(uint64_t code, uint64_t rip) { fprintf(stderr, "unhandled exception 0x%08llX at %s\n", (unsigned long long)code, pe_describe_address(rip).c_str()); fflush(nullptr); _exit(5); }
+
 int main(int argc, char** argv) {
     if (argc < 2) { fprintf(stderr, "usage: %s program.exe\n", argv[0]); return 100; }
     static PeHost host{host_map, host_stub, host_call, host_code, ""};
@@ -33,6 +37,7 @@ int main(int argc, char** argv) {
     pe_install(&host);
     wl_set_thread_spawner(native_spawn);
     std::string err;
+    { std::string d = host.dll_dir + "/hybridrt.dll"; pe_rt_setup(d.c_str(), (void*)&host_rt_lookup, (void*)&host_rt_unhandled); }
     auto img = pe_load(exe, err);
     if (!img) { fprintf(stderr, "loader: %s\n", err.c_str()); return 100; }
     wl_set_image_base((uint64_t)(uintptr_t)img->base);

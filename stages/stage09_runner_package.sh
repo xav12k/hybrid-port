@@ -73,7 +73,7 @@ if [ -f build/turnip/driver.zip ]; then
   cp build/turnip/*.so "$OUT/turnip/" || { echo "TURNIP: no .so in driver zip"; exit 1; }
   for so in build/turnip/*.so; do echo "TURNIP: symbols:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm -D --defined-only "$so" | head -40 || true; echo "TURNIP: needs:"; "$NDK"/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf -d "$so" | grep NEEDED; done
 fi
-cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hybrid_test.dll "$OUT"/
+cp build/testpe/hello_pe.exe build/testpe/hello_win.exe build/testpe/hello_thr.exe build/testpe/hello_dll.exe build/testpe/hello_teb.exe build/testpe/hello_crt.exe build/testpe/hello_d3d.exe build/testpe/hello_d3d11.exe build/testpe/hello_seh.exe build/testpe/hybridrt.dll build/testpe/hybrid_test.dll "$OUT"/
 cat > "$OUT/run.sh" <<'EOS'
 #!/data/data/com.termux/files/usr/bin/sh
 cd "$(dirname "$0")"
@@ -96,6 +96,9 @@ echo "--- test 5 exit code: $r5 (0 = good)"
 echo "== Test 6: C runtime (printf, strings, startup code) =="
 ./HybridRunner hello_crt.exe; r6=$?
 echo "--- test 6 exit code: $r6 (0 = good)"
+echo "== Test 9: exceptions (try/except/finally, unwinding) =="
+./HybridRunner hello_seh.exe; r9=$?
+echo "--- test 9 exit code: $r9 (0 = good)"
 echo "== Test 7: DXVK dlls load (graphics layer, first contact) =="
 ./HybridRunner hello_d3d.exe; r7=$?
 echo "--- test 7 exit code: $r7 (0 = DXVK created a DXGI factory)"
