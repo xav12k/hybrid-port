@@ -51,6 +51,7 @@ void start(void) {
         hr = CALL(sc, 8, int (*)(void*, U32, U32))(sc, 1, 0);
         if (hr < 0) { hex("Present failed: ", (U64)(U32)hr); ExitProcess(9); }
         if (i == 0) say("first Present worked\n");
+        if (i % 60 == 59) hex("frames presented: ", (U64)(i + 1));
     }
     say("Presented 1800 frames\n");
     ExitProcess(0);
