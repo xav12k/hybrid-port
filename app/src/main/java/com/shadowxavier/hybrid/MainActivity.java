@@ -35,6 +35,8 @@ public class MainActivity extends Activity {
         Button logs = new Button(this); logs.setText("Export logs");
         Button settings = new Button(this); settings.setText("Settings");
         Button t1 = new Button(this); t1.setText("Test: exceptions");
+        Button t3 = new Button(this); t3.setText("Test: show colours on screen");
+        t3.setOnClickListener(v -> startActivity(new Intent(this, RunActivity.class).putExtra("exe", "hello_d3d11_present.exe").putExtra("hidelog", true)));
         Button t2 = new Button(this); t2.setText("Test: Direct3D 11 clear (GPU)");
         t1.setOnClickListener(v -> startActivity(new Intent(this, RunActivity.class).putExtra("exe", "hello_seh.exe")));
         t2.setOnClickListener(v -> startActivity(new Intent(this, RunActivity.class).putExtra("exe", "hello_d3d11_clear.exe")));
@@ -45,7 +47,7 @@ public class MainActivity extends Activity {
             Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t);
             startActivity(Intent.createChooser(i, "Share log"));
         });
-        root.addView(t1); root.addView(t2); root.addView(lastLog);
+        root.addView(t1); root.addView(t2); root.addView(t3); root.addView(lastLog);
         root.addView(status); root.addView(pick); root.addView(start); root.addView(settings); root.addView(logs);
         settings.setOnClickListener(v -> startActivity(new Intent(this, SettingsActivity.class)));
         setContentView(root);

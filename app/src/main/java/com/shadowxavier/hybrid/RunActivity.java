@@ -29,7 +29,7 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
             try (PrintWriter w = new PrintWriter(new FileWriter(crash))) { e.printStackTrace(w); } catch (IOException ignored) {}
             Process.killProcess(Process.myPid());
         });
-        exe = getIntent().getStringExtra("exe");
+        exe = getIntent().getStringExtra("exe"); final boolean hide = getIntent().getBooleanExtra("hidelog", false);
         if (exe == null) exe = "hello_d3d11_clear.exe";
         FrameLayout root = new FrameLayout(this);
         SurfaceView sv = new SurfaceView(this);
@@ -39,7 +39,7 @@ public class RunActivity extends Activity implements SurfaceHolder.Callback {
         log = new TextView(this);
         log.setTextSize(11); log.setTextColor(0xffffffff); log.setBackgroundColor(0xaa000000);
         sc.addView(log);
-        root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
+        if (!hide) root.addView(sc, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         log.setText("Preparing " + exe + " ...\n");
     }

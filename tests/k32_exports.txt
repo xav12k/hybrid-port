@@ -80,3 +80,4 @@ rand_s
 _wcsicmp
 RaiseException
 __C_specific_handler
+CreateWindowExW

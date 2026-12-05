@@ -17,7 +17,7 @@ lld-link /dll /entry:DllMain /nodefaultlib /machine:x64 /out:hybrid_test.dll tes
 clang --target=$T -ffreestanding -fno-builtin -fno-stack-protector -fasynchronous-unwind-tables -O1 -c ../../runtime/hybridrt.c -o hybridrt.obj
 clang --target=$T -c ../../runtime/hybridrt_asm.s -o hybridrt_asm.obj
 lld-link /dll /noentry /nodefaultlib /machine:x64 /out:hybridrt.dll hybridrt.obj hybridrt_asm.obj /export:rt_init /export:RaiseException /export:RtlUnwindEx /export:RtlVirtualUnwind /export:RtlLookupFunctionEntry /export:RtlCaptureContext /export:RtlRestoreContext /export:__C_specific_handler
-for p in hello_pe hello_win hello_thr hello_dll hello_teb hello_crt hello_seh hello_d3d hello_d3d11 hello_d3d11_clear; do
+for p in hello_pe hello_win hello_thr hello_dll hello_teb hello_crt hello_seh hello_d3d hello_d3d11 hello_d3d11_clear hello_d3d11_present; do
   EXTRA=""; [ "$p" = hello_seh ] && EXTRA="-fms-extensions -fasynchronous-unwind-tables"
   clang --target=$T -ffreestanding -fno-stack-protector $EXTRA -c ../../tests/$p.c -o $p.obj
   lld-link /subsystem:console /entry:start /nodefaultlib /machine:x64 /out:$p.exe $p.obj kernel32.lib

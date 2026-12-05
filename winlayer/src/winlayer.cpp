@@ -158,7 +158,7 @@ WL_API uint32_t wl_GetCurrentThreadId() { return (uint32_t)syscall(SYS_gettid); 
 WL_API uint32_t wl_GetCurrentProcessId() { return (uint32_t)getpid(); }
 WL_API uint64_t wl_GetCurrentProcess() { return (uint64_t)-1; }
 WL_API void wl_Sleep(uint32_t ms) { usleep(ms * 1000u); }
-WL_API void wl_ExitProcess(uint32_t code) { fflush(nullptr); _exit((int)(code & 0xff)); }
+WL_API void wl_ExitProcess(uint32_t code) { if (getenv("HYBRID_HOOK_DIR")) fprintf(stderr, "== program finished, code %u ==\n", code); fflush(nullptr); _exit((int)(code & 0xff)); }
 WL_API uint32_t wl_lstrlenA(const char* s) { return s ? (uint32_t)strlen(s) : 0; }
 struct SYSINFO { uint16_t arch, res; uint32_t page; uint64_t minaddr, maxaddr, mask; uint32_t nproc, type, gran; uint16_t lvl, rev; };
 WL_API void wl_GetSystemInfo(SYSINFO* si) {
