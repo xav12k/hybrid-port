@@ -130,6 +130,14 @@ public class MainActivity extends Activity {
                     if (ln.contains("device extensions:") || ln.contains("-> NULL") || ln.startsWith("[watch") || ln.startsWith("== fpcall")) continue;
                     keep.append(ln.length() > 300 ? ln.substring(0, 300) + "..." : ln).append("\n");
                 }
+                String[] all = tail(r, 60000).split("\n");
+                java.util.List<String> watch = new java.util.ArrayList<>();
+                for (String ln : all) if (ln.startsWith("[watch")) watch.add(ln);
+                keep.append("watchdog lines: ").append(watch.size()).append("\n");
+                for (int i = Math.max(0, watch.size() - 2); i < watch.size(); i++) {
+                    String w = watch.get(i).replaceAll("[0-9]+:(binder|Signal|perfetto|ADB|Jit|HeapTask|Reference|Finalizer|ActivityHelper|Miui|[0-9]+-Scout|Profile|Timer|FramePredict|SurfaceSync|hwui|com\\.sh)[^ ]*", "").replaceAll(" +", " ");
+                    keep.append(w.length() > 1200 ? w.substring(0, 1200) : w).append("\n");
+                }
                 String k = keep.toString();
                 sb.append("--- run.log (short) ---\n").append(k.length() > 5000 ? k.substring(k.length() - 5000) : k).append("\n");
             }
